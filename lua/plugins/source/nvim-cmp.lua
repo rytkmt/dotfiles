@@ -1,6 +1,17 @@
 local cmp = require('cmp')
 
+-- gitブランチ名の補完ソース（kiroの /editor 等でブランチ名を入力する用）
+require('cmp_git_branch').setup()
+
 cmp.setup({
+  formatting = {
+    format = function(entry, item)
+      if entry.source.name == 'git_branch' then
+        item.kind = 'Branch' -- 既定の "Reference" 表示を差し替え
+      end
+      return item
+    end,
+  },
   snippet = {
     expand = function(args)
       vim.fn["vsnip#anonymous"](args.body) -- For `vsnip` users.
@@ -43,6 +54,7 @@ cmp.setup({
       priority = 4
     },
     { name = 'path', priority = 5 },
+    { name = 'git_branch', priority = 6, keyword_length = 2, option = { strip_remote = true } },
   })
 })
 cmp.setup.filetype({ 'lua' }, {
@@ -97,6 +109,7 @@ cmp.setup.filetype({ 'markdown' }, {
     },
     { name = 'path', priority = 5 },
     { name = 'emoji', priority = 6 },
+    { name = 'git_branch', priority = 7, keyword_length = 2, option = { strip_remote = true } },
   })
 })
 

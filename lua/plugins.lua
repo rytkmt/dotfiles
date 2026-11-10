@@ -195,6 +195,7 @@ return {
       "hrsh7th/cmp-emoji",
       "davidmh/cmp-nerdfonts",
       "uga-rosa/cmp-dictionary",
+      "rytkmt/cmp-git-branch",
       "hrsh7th/cmp-cmdline",
       { "hrsh7th/cmp-vsnip", dependencies = { "hrsh7th/vim-vsnip" } },
       "SmiteshP/nvim-navic",
