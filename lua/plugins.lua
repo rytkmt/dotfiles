@@ -70,7 +70,7 @@ return {
   spec_with_file("haya14busa/vim-asterisk", "source"),
   spec_with_file("rhysd/conflict-marker.vim", "source"),
 
-  spec_with_file("rytkmt/indent-blank-guides.nvim", "source_lua"),
+  spec_with_file("lukas-reineke/indent-blankline.nvim", "source_lua"),
   spec_with_file("folke/todo-comments.nvim", "source_lua", {
     dependencies = { "nvim-lua/plenary.nvim" },
   }),
@@ -80,6 +80,9 @@ return {
     build = ":TSUpdate",
   }),
   { "RRethy/nvim-treesitter-endwise", dependencies = { "nvim-treesitter/nvim-treesitter" } },
+  spec_with_file("atusy/tsnode-marker.nvim", "source_lua", {
+    dependencies = { "nvim-treesitter/nvim-treesitter" },
+  }),
   spec_with_file("bbjornstad/pretty-fold.nvim", "source_lua"),
   spec_with_file("Pocco81/HighStr.nvim", "source_lua"),
   spec_with_file("tkmpypy/chowcho.nvim", "source_lua"),
