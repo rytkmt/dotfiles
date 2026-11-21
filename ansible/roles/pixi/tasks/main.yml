@@ -52,6 +52,7 @@
     - { pkg: "@vtsls/language-server",       bin: vtsls }
     - { pkg: vscode-langservers-extracted,   bin: vscode-css-language-server }
     - { pkg: "@olrtg/emmet-language-server", bin: emmet-language-server }
+    - { pkg: "@bitwarden/cli",               bin: bw }
 
 # Go: go install packages
 - name: Install go packages

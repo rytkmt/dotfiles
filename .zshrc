@@ -196,6 +196,13 @@ alias szr='source $HOME/.zshrc'
 alias ekiroa='vim $HOME/.kiro/agents/default.json'
 alias ekirosk='vim $HOME/.kiro/skills/'
 alias ekirost='vim $HOME/.kiro/steering/'
+# プロジェクトルートの .kiro/prompts/<タイムスタンプ>.md を vim で開く（gitルート、なければカレント）
+function ekirop() {
+  local root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+  vim "$root/.kiro/prompts/$(date +%Y%m%d_%H%M%S).md"
+}
+
+alias pwdcp='pwd|lemonade copy'
 
 function flon() {
   sed -e 's/:.*$//' | grep -v '^D' | sed -e 's/^\s\?[AMURD\?]\{1,2\}\s\+//' | sed -e 's/^.*\ ->\ //' | uniq
@@ -477,3 +484,10 @@ function zsh_keyhelp {
 # [保留] zsh-autocomplete(入力中ドロップダウン)導入試行 → Ubuntu zsh 5.9 で本体の
 #   autoload +X(複数フルパス)が壊れ初期化が完走せず断念(2026-10-19)。zsh更新 or
 #   Znap導入で再挑戦の余地あり。要件満たすだけなら fzf-tab が代替候補。
+
+# Bitwarden CLI をアンロックし、セッションキーを現在のシェルの BW_SESSION に設定する
+function bwu {
+  local session
+  session="$(bw unlock --raw)" || return $?
+  export BW_SESSION="$session"
+}

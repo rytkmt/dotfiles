@@ -12,3 +12,10 @@
   loop:
     - sheldon
     - csview
+
+# crates.io 版 silicon 0.5.2 は依存の time 0.3.30 が新しい rustc でコンパイルできないため git master から入れる
+- name: Install silicon from git
+  ansible.builtin.shell: |
+    {{ ansible_env.HOME }}/.cargo/bin/cargo install --git https://github.com/Aloxaf/silicon silicon
+  args:
+    creates: "{{ ansible_env.HOME }}/.cargo/bin/silicon"

@@ -2,7 +2,8 @@
 #
 # kiro-h の fzf プレビュー用ヘルパー
 # 引数: $1 = .history のファイルパス, $2 = fzf の現在クエリ(空可)
-# .history を表示し、クエリ内の各語（スペース区切り）をハイライトする。
+# 検索時: ヒット行 / 最初のN行 / 最後のN行 の3段。非検索時: 最初のN行 / 最後のN行 の2段。
+# 行数がN*2以下なら最初/最後に分けず全文を1段で出す。各語はハイライトする。
 #
 set -u
 
@@ -11,17 +12,128 @@ query="${2:-}"
 
 [ -f "$file" ] || exit 0
 
-if [ -z "$query" ]; then
-  cat "$file"
-  exit 0
+# fzf のクエリをスペース区切りの語に分け、検索用の正規表現(OR)にする
+#   - 否定語(!foo)と OR 記号(|)は対象外
+#   - 先頭の ' ^ と末尾の $ は fzf の演算子なので取り除く
+#   - 正規表現メタ文字はエスケープする
+pattern=""
+set -f
+for word in $query; do
+  case "$word" in
+    '|' | '!'*) continue ;;
+  esac
+  word="${word#\'}"
+  word="${word#^}"
+  word="${word%\$}"
+  [ -n "$word" ] || continue
+  word="$(printf '%s' "$word" | sed -E 's/[][(){}.^$*+?|\\]/\\&/g')"
+  pattern="${pattern:+$pattern|}$word"
+done
+set +f
+
+# 最初/最後に出す行数
+N=5
+total="$(wc -l <"$file")"
+
+# 各行を最大2画面行ぶん（窓幅×2、'│ ' 分を除く）に切り詰め、超過分は … にする
+# 最初/最後の段だけで使う（ヒット行の段は語が隠れないよう全体を出す）
+truncate() {
+  python3 -c '
+import sys, unicodedata
+limit = int(sys.argv[1])
+for line in sys.stdin:
+    line = line.rstrip("\n")
+    w = 0
+    out = []
+    for ch in line:
+        cw = 2 if unicodedata.east_asian_width(ch) in "WF" else 1
+        if w + cw > limit - 1:
+            out.append("…")
+            break
+        out.append(ch)
+        w += cw
+    else:
+        out = [line]
+    print("".join(out))
+' "$((cols * 2 - 2))"
+}
+
+# 行番号付きで出力し、パターンがあればハイライトする
+numbered() {
+  grep -n '' "$file" | "$@"
+}
+highlight() {
+  if [ -n "$pattern" ]; then
+    grep -iE --color=always -- "$pattern|$"
+  else
+    cat
+  fi
+}
+
+# --- 罫線ブロック描画 ---
+cols="${FZF_PREVIEW_COLUMNS:-80}"
+
+# 表示幅の概算: ASCII=1桁、日本語(UTF-8で3バイト)=2桁として (バイト数+文字数)/2
+display_width() {
+  local s="$1" bytes chars
+  bytes="$(LC_ALL=C; echo "${#s}")"
+  chars="${#s}"
+  echo $(((bytes + chars) / 2))
+}
+
+# n個の '─' を出力する
+rule() {
+  local n="$1"
+  [ "$n" -gt 0 ] || return 0
+  printf '%*s' "$n" '' | sed 's/ /─/g'
+}
+
+block_top() {
+  local title="$1" w fill
+  w="$(display_width "$title")"
+  fill=$((cols - 4 - w))
+  [ "$fill" -ge 3 ] || fill=3
+  printf '┌─ %s %s\n' "$title" "$(rule "$fill")"
+}
+
+block_bottom() {
+  printf '└%s\n' "$(rule $((cols - 1)))"
+}
+
+# 標準入力の各行を '│ ' 付きで出す
+block_body() {
+  sed 's/^/│ /'
+}
+
+# 行番号付きで出力し、パターンがあればハイライトする
+numbered() {
+  grep -n '' "$file" | "$@"
+}
+highlight() {
+  if [ -n "$pattern" ]; then
+    grep -iE --color=always -- "$pattern|$"
+  else
+    cat
+  fi
+}
+
+# ヒット行（検索時のみ）
+if [ -n "$pattern" ]; then
+  block_top "ヒット行"
+  { grep -niE --color=always -- "$pattern" "$file" 2>/dev/null || echo "(該当行なし)"; } | block_body
+  block_bottom
 fi
 
-# 正規表現メタ文字をエスケープし、スペース区切りを OR(|) に変換
-pattern="$(printf '%s' "$query" | sed -E 's/[][(){}.^$*+?|\\]/\\&/g; s/ +/|/g')"
-
-if [ -n "$pattern" ]; then
-  # マッチ部分を色付け（|$ で非マッチ行も残す）。失敗時は素の表示
-  grep --color=always -iE "$pattern|$" "$file" 2>/dev/null || cat "$file"
+if [ "$total" -le $((N * 2)) ]; then
+  # 短い履歴は最初/最後に分けず全行を1段で出す
+  block_top "全文（${total}行）"
+  numbered cat | highlight | block_body
+  block_bottom
 else
-  cat "$file"
+  block_top "最初の${N}行"
+  numbered head -n "$N" | truncate | highlight | block_body
+  block_bottom
+  block_top "最後の${N}行（全${total}行）"
+  numbered tail -n "$N" | truncate | highlight | block_body
+  block_bottom
 fi

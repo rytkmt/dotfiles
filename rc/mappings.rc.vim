@@ -84,7 +84,6 @@ tnoremap <A-j> <C-\><C-n>
 " 削除
 imap <C-h> <BS>
 inoremap <C-d> <C-o>"_dd
-inoremap <C-v> <C-r>"
 
 inoremap <silent><expr> <Tab>
  \ pumvisible() ? "\<C-n>" : "\<Tab>"

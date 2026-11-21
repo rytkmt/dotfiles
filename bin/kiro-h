@@ -8,7 +8,7 @@
 #
 # 使い方:
 #   kiro-h            全セッションを fzf で選択
-#   kiro-h <word>     入力プロンプトに <word> を含むセッションだけを事前絞り込み
+#   kiro-h <word>     <word> を fzf の初期クエリにする（部分一致・スペース区切りでAND）
 #
 # 依存: fzf, jq
 #
@@ -51,27 +51,27 @@ build_list() {
     json="$base.json"
     [ -f "$json" ] || continue
 
-    # query 指定時は .history 本文で事前絞り込み（大文字小文字無視）
-    if [ -n "$query" ]; then
-      grep -qi -- "$query" "$h" 2>/dev/null || continue
-    fi
-
     id="$(basename "$base")"
 
     # メタを1回の jq で取り出す（updated_at / cwd / title）
     local meta date dir title
-    meta="$(jq -r '[.updated_at, .cwd, .title] | @tsv' "$json" 2>/dev/null)" || continue
+    #   updated_at(UTC, 小数秒付き)はローカル時間の "YYYY-MM-DD HH:MM" に変換する
+    meta="$(jq -r '[(.updated_at | sub("\\.[0-9]+Z$"; "Z") | fromdate | localtime | strftime("%Y-%m-%d %H:%M")), .cwd, .title] | @tsv' "$json" 2>/dev/null)" || continue
     IFS=$'\t' read -r date dir title <<<"$meta"
 
-    date="${date:0:10}"                 # YYYY-MM-DD
     dir="$(basename "${dir:-}")"         # 末端ディレクトリ名
     dir="${dir:0:30}"                    # 長いディレクトリ名は切り詰め
-    title="${title:-(untitled)}"
+    # 表示文言は最後に入力したプロンプト（無ければ title）
+    local last
+    last="$(tac "$h" | grep -m1 -v '^[[:space:]]*$')" || last=""
+    title="${last:-${title:-(untitled)}}"
+    title="${title//$'\t'/ }"
     title="${title//$'\n'/ }"           # 念のため改行除去
 
     # fzf の検索対象にする本文（.history 全文）を1行に整形（TAB/改行→スペース）
     local body
-    body="$(tr '\t\n' '  ' <"$h")"
+    #   新しいプロンプトが行頭側に来るよう行順を逆にする（tac）
+    body="$(tac "$h" | tr '\t\n' '  ')"
 
     # 2列(TAB区切り): 表示＋本文（1列目） \t session_id（2列目）
     #   1列目=表示ラベル(日付/dir/title)＋本文… fzf の表示・検索の両方に使う。
@@ -83,11 +83,7 @@ build_list() {
 
 list="$(build_list)"
 if [ -z "$list" ]; then
-  if [ -n "$query" ]; then
-    echo "kiro-h: '$query' にマッチするセッションがありません。" >&2
-  else
-    echo "kiro-h: 選択できるセッションがありません（.history が存在しません）。" >&2
-  fi
+  echo "kiro-h: 選択できるセッションがありません（.history が存在しません）。" >&2
   exit 1
 fi
 
@@ -100,6 +96,8 @@ fi
 selected="$(
   printf '%s\n' "$list" \
     | fzf --nth=1 \
+          --exact \
+          --no-sort \
           --delimiter='\t' \
           --no-hscroll \
           ${query:+--query="$query"} \
@@ -107,7 +105,7 @@ selected="$(
           --height='80%' \
           --border \
           --preview="kiro-h-preview '$SESSIONS_DIR'/{2}.history {q}" \
-          --preview-window='up,55%,wrap'
+          --preview-window='up,70%,wrap,border-none'
 )" || exit 0   # ESC/Ctrl-C は静かに終了
 
 [ -n "$selected" ] || exit 0

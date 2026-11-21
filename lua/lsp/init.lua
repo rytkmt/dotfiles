@@ -13,7 +13,9 @@ local on_attach = function (client, bufnr)
   buf_set_keymap('n', 'g]', '<cmd>lua vim.lsp.diagnostic.goto_next()<CR>', opts)
   vim.keymap.set('c', '<tab>', '<C-z>', { silent = false })
 
-  if client.server_capabilities.documentSymbolProvider then
+  -- nvim-treesitter-context で代替する filetype はパンくずを出さない
+  if client.server_capabilities.documentSymbolProvider
+    and not vim.list_contains({ 'ruby', 'javascript', 'javascriptreact', 'typescript', 'typescriptreact' }, vim.bo[bufnr].filetype) then
     vim.api.nvim_buf_set_var(0, 'navic_enabled', true)
     vim.wo.winbar = "%{%v:lua.require'nvim-navic'.get_location()%}"
     require("nvim-navic").attach(client, bufnr)

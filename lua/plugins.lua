@@ -48,13 +48,27 @@ return {
   { "tyru/stoptypofile.vim" },
   { "tpope/vim-repeat" },
   { "itchyny/vim-qfedit" },
+  { "deton/jasegment.vim" },
+  {
+    "michaelrommel/nvim-silicon",
+    main = "nvim-silicon",
+    cmd = "Silicon",
+    opts = {
+      wslclipboard = "auto",
+      wslclipboardcopy = "delete",
+      font = "HackGen",
+      output = function()
+        local dir = os.getenv("WINDOWS_DOWNLOADS") or "/tmp"
+        return dir .. "/" .. os.date("!%Y-%m-%dT%H-%M-%SZ") .. "_code.png"
+      end,
+    },
+  },
 
   spec_with_file("kana/vim-submode", "add"),
   spec_with_file("thinca/vim-quickrun", "add", {
     dependencies = { "lambdalisue/vim-quickrun-neovim-job" },
   }),
   spec_with_file("junegunn/vim-easy-align", "add"),
-  spec_with_file("tomtom/tcomment_vim", "add"),
   spec_with_file("LeafCage/yankround.vim", "add"),
   spec_with_file("osyo-manga/vim-anzu", "add"),
   spec_with_file("kana/vim-operator-replace", "add", {
@@ -70,6 +84,7 @@ return {
   spec_with_file("haya14busa/vim-asterisk", "source"),
   spec_with_file("rhysd/conflict-marker.vim", "source"),
 
+  spec_with_file("numToStr/Comment.nvim", "source_lua"),
   spec_with_file("lukas-reineke/indent-blankline.nvim", "source_lua"),
   spec_with_file("folke/todo-comments.nvim", "source_lua", {
     dependencies = { "nvim-lua/plenary.nvim" },
@@ -80,6 +95,9 @@ return {
     build = ":TSUpdate",
   }),
   { "RRethy/nvim-treesitter-endwise", dependencies = { "nvim-treesitter/nvim-treesitter" } },
+  spec_with_file("nvim-treesitter/nvim-treesitter-context", "source_lua", {
+    dependencies = { "nvim-treesitter/nvim-treesitter" },
+  }),
   spec_with_file("atusy/tsnode-marker.nvim", "source_lua", {
     dependencies = { "nvim-treesitter/nvim-treesitter" },
   }),

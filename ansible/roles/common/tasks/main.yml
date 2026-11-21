@@ -19,6 +19,10 @@
       - poppler-utils
       - libssl-dev
       - pkg-config
+      - libfontconfig1-dev
+      - libfreetype6-dev
+      - libharfbuzz-dev
+      - libxcb-composite0-dev
       - httpie
       - direnv
     state: present
