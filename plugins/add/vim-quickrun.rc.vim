@@ -13,7 +13,7 @@
   \   }
   \ }
 
-nnoremap [quick]r :<C-u>QuickRun
-vnoremap [map]r :QuickRun<CR>
-nnoremap [quick]a :<C-u>QuickRun -args
+nnoremap <Plug>(quick)r :<C-u>QuickRun
+vnoremap <Plug>(map)r :QuickRun<CR>
+nnoremap <Plug>(quick)a :<C-u>QuickRun -args
 nnoremap <expr><silent> <C-c> quickrun#is_running() ? quickrun#sweep_sessions() : "\<C-c>"

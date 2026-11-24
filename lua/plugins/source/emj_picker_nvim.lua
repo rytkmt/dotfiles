@@ -4,18 +4,18 @@ require("emj_picker").setup({
   scroll_step = 3,
 })
 
--- Open the pickers under the existing [finder] submode prefix.
---   [finder]e -> emoji grid picker
---   [finder]n -> Nerd Font glyph picker
+-- Open the pickers under the existing <Plug>(finder) submode prefix.
+--   <Plug>(finder)e -> emoji grid picker
+--   <Plug>(finder)n -> Nerd Font glyph picker
 vim.api.nvim_set_keymap(
   "n",
-  "[finder]e",
+  "<Plug>(finder)e",
   "<cmd>EmjPicker<CR>",
   { noremap = true, silent = true, nowait = true }
 )
 vim.api.nvim_set_keymap(
   "n",
-  "[finder]n",
+  "<Plug>(finder)n",
   "<cmd>EmjPickerNerd<CR>",
   { noremap = true, silent = true, nowait = true }
 )

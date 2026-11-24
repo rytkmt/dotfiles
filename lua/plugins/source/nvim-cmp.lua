@@ -188,5 +188,5 @@ cmp.setup.cmdline(':', {
   matching = { disallow_symbol_nonprefix_matching = false }
 })
 
-vim.api.nvim_set_keymap("n", "[lsp]i", "<plug>(lsp-type-hierarchy)", { noremap = true, nowait = true, silent = true })
-vim.api.nvim_set_keymap("n", "[lsp]h", "<plug>(lsp-hover)", { noremap = true, nowait = true, silent = true })
+vim.api.nvim_set_keymap("n", "<Plug>(lsp)i", "<plug>(lsp-type-hierarchy)", { noremap = true, nowait = true, silent = true })
+vim.api.nvim_set_keymap("n", "<Plug>(lsp)h", "<plug>(lsp-hover)", { noremap = true, nowait = true, silent = true })

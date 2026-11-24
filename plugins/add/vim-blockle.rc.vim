@@ -1,1 +1,1 @@
-let g:blockle_mapping = '[ft]b'
+let g:blockle_mapping = '<Plug>(ft)b'

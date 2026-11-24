@@ -187,7 +187,7 @@ function _G.LirSettings()
 end
 
 local function set_open_keymap(key, dir)
-  vim.api.nvim_set_keymap("n", "[filer]" .. key, ":lua require'lir.float'.init(" .. dir .. ")<CR>", { noremap = false, silent = true, nowait = true })
+  vim.api.nvim_set_keymap("n", "<Plug>(filer)" .. key, ":lua require'lir.float'.init(" .. dir .. ")<CR>", { noremap = false, silent = true, nowait = true })
 end
 
 set_open_keymap("d", "vim.fn.FindGitProjectRoot()")

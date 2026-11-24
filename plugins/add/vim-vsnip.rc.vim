@@ -18,4 +18,4 @@ smap <expr> <C-n>   vsnip#jumpable(1)   ? '<Plug>(vsnip-jump-next)'      : '<C-n
 imap <expr> <C-p> vsnip#jumpable(-1)  ? '<Plug>(vsnip-jump-prev)'      : '<C-p>'
 smap <expr> <C-p> vsnip#jumpable(-1)  ? '<Plug>(vsnip-jump-prev)'      : '<C-p>'
 
-nmap [other]n :VsnipOpenVsplit<CR>
+nmap <Plug>(other)n :VsnipOpenVsplit<CR>

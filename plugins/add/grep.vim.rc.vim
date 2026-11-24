@@ -1,5 +1,5 @@
-nnoremap [search]r :<C-u>Rgrep<CR>
-nnoremap [search]e :<C-u>Regrep<CR>
+nnoremap <Plug>(search)r :<C-u>Rgrep<CR>
+nnoremap <Plug>(search)e :<C-u>Regrep<CR>
 if has("win32")
   " Windows環境用のコード
   let Grep_Path = 'C:\git_bin\grep.exe'

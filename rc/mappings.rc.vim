@@ -1,68 +1,68 @@
 " ++ タブ操作 {{{
 " タブを閉じる
-nnoremap [tab]q :<C-u>tabc<CR>
+nnoremap <Plug>(tab)q :<C-u>tabc<CR>
 " 開いているタブ以外を閉じる
-nnoremap [tab]o :<C-u>tabo<CR>
+nnoremap <Plug>(tab)o :<C-u>tabo<CR>
 " 新規タブ
-nnoremap [tab]n :<C-u>tabnew<CR>
+nnoremap <Plug>(tab)n :<C-u>tabnew<CR>
 " タブの詳細一覧
-nnoremap [tab]s :<C-u>tabs<CR>
+nnoremap <Plug>(tab)s :<C-u>tabs<CR>
 " タブ移動（左）
-nnoremap [tab]h gT<CR>
+nnoremap <Plug>(tab)h gT<CR>
 " タブ移動（左端）
-nnoremap [tab]H :<C-u>tabr<CR>
+nnoremap <Plug>(tab)H :<C-u>tabr<CR>
 " タブ移動（右）
-nnoremap [tab]l gt<CR>
+nnoremap <Plug>(tab)l gt<CR>
 " タブ移動（右端）
-nnoremap [tab]L :<C-u>tabl<CR>
+nnoremap <Plug>(tab)L :<C-u>tabl<CR>
 " タブ移動（番号）
-nnoremap [tab]1 :<C-u>tabn 1<CR>
-nnoremap [tab]2 :<C-u>tabn 2<CR>
-nnoremap [tab]3 :<C-u>tabn 3<CR>
-nnoremap [tab]4 :<C-u>tabn 4<CR>
-nnoremap [tab]5 :<C-u>tabn 5<CR>
-nnoremap [tab]6 :<C-u>tabn 6<CR>
-nnoremap [tab]7 :<C-u>tabn 7<CR>
-nnoremap [tab]8 :<C-u>tabn 8<CR>
-nnoremap [tab]9 :<C-u>tabn 9<CR>
-nnoremap [tab]m <C-w>T
+nnoremap <Plug>(tab)1 :<C-u>tabn 1<CR>
+nnoremap <Plug>(tab)2 :<C-u>tabn 2<CR>
+nnoremap <Plug>(tab)3 :<C-u>tabn 3<CR>
+nnoremap <Plug>(tab)4 :<C-u>tabn 4<CR>
+nnoremap <Plug>(tab)5 :<C-u>tabn 5<CR>
+nnoremap <Plug>(tab)6 :<C-u>tabn 6<CR>
+nnoremap <Plug>(tab)7 :<C-u>tabn 7<CR>
+nnoremap <Plug>(tab)8 :<C-u>tabn 8<CR>
+nnoremap <Plug>(tab)9 :<C-u>tabn 9<CR>
+nnoremap <Plug>(tab)m <C-w>T
 " ++ }}}
 " ++ ウィンドウ操作 {{{
 
 " ウィンドウ分割
-nnoremap [window]s <C-w>s
-nnoremap [window]v <C-w>v
+nnoremap <Plug>(window)s <C-w>s
+nnoremap <Plug>(window)v <C-w>v
 
 " 新規タブに移動
-nnoremap [window]t <C-w>T
+nnoremap <Plug>(window)t <C-w>T
 
 " ウィンドウ遷移
-nnoremap [window]h <C-w>h
-nnoremap [window]j <C-w>j
-nnoremap [window]k <C-w>k
-nnoremap [window]l <C-w>l
-nnoremap [window]r <C-w>r
-nnoremap [window]<S-r> <C-w><S-r>
+nnoremap <Plug>(window)h <C-w>h
+nnoremap <Plug>(window)j <C-w>j
+nnoremap <Plug>(window)k <C-w>k
+nnoremap <Plug>(window)l <C-w>l
+nnoremap <Plug>(window)r <C-w>r
+nnoremap <Plug>(window)<S-r> <C-w><S-r>
 " ウィンドウ移動
-nnoremap [window]H <C-w>H
-nnoremap [window]J <C-w>J
-nnoremap [window]K <C-w>K
-nnoremap [window]L <C-w>L
+nnoremap <Plug>(window)H <C-w>H
+nnoremap <Plug>(window)J <C-w>J
+nnoremap <Plug>(window)K <C-w>K
+nnoremap <Plug>(window)L <C-w>L
 " 高さ変更
-nnoremap [window]d 10<C-w>-
-nnoremap [window]u 10<C-w>+
+nnoremap <Plug>(window)d 10<C-w>-
+nnoremap <Plug>(window)u 10<C-w>+
 " 高さ最大
-nnoremap [window]U <C-w>_
+nnoremap <Plug>(window)U <C-w>_
 " 幅変更
-nnoremap [window]. 12<C-w>>
-nnoremap [window], 12<C-w><
+nnoremap <Plug>(window). 12<C-w>>
+nnoremap <Plug>(window), 12<C-w><
 " 幅最大化
-nnoremap [window]m <C-w><Bar>
+nnoremap <Plug>(window)m <C-w><Bar>
 " 幅揃える
-nnoremap [window]= <C-w>=
+nnoremap <Plug>(window)= <C-w>=
 
 " プレビューウインドウを閉じる
-nnoremap [window]z <C-w>z
+nnoremap <Plug>(window)z <C-w>z
 
 "ヤンク文字で検索
 cmap <S-Space> <C-r>"
@@ -161,8 +161,8 @@ nnoremap <nowait> <tab> >>
 nnoremap <nowait> <s-tab> <<
 
 " カーソル位置の単語を置換
-nnoremap <expr> [map]s ':%s/\<' . expand('<cword>') . '\>/'
-vnoremap <expr> [map]s ':<C-u>%s/\<' . expand('<cword>') . '\>/'
+nnoremap <expr> <Plug>(map)s ':%s/\<' . expand('<cword>') . '\>/'
+vnoremap <expr> <Plug>(map)s ':<C-u>%s/\<' . expand('<cword>') . '\>/'
 nnoremap <nowait> <expr> gc '`[' . getregtype()[0] . '`]'
 
 " ruby if endの%移動
@@ -191,9 +191,9 @@ vnoremap <C-r> :s/\v\r$//g<CR>
 " nnoremap ? ?\v
 " キーマップ用
 let mapleader = "\<Space>"
-nmap <Tab> [map]
-vmap <Tab> [map]
-nmap [map] <Nop>
+nmap <Tab> <Plug>(map)
+vmap <Tab> <Plug>(map)
+nmap <Plug>(map) <Nop>
 
 "=================================
 "
@@ -216,34 +216,34 @@ vnoremap <Leader>v "*p
 nnoremap <Leader>V "*P
 vnoremap <Leader>V "*P
 
-nmap <Leader>d [diff]
-nmap [diff] <Nop>
-nmap <Leader>z [other]
-nmap <Leader>t [tab]
-nmap <Leader>T [table]
-nmap <Leader>w [window]
-nmap <Leader>l [lsp]
-nmap <Leader>q [quick]
-nmap [quick] <Nop>
-nmap <Leader>e [edit]
-nmap [unite] <Nop>
+nmap <Leader>d <Plug>(diff)
+nmap <Plug>(diff) <Nop>
+nmap <Leader>z <Plug>(other)
+nmap <Leader>t <Plug>(tab)
+nmap <Leader>T <Plug>(table)
+nmap <Leader>w <Plug>(window)
+nmap <Leader>l <Plug>(lsp)
+nmap <Leader>q <Plug>(quick)
+nmap <Plug>(quick) <Nop>
+nmap <Leader>e <Plug>(edit)
+nmap <Plug>(unite) <Nop>
 
-nmap <Leader>u [unite]
+nmap <Leader>u <Plug>(unite)
 
-nmap [filer] <Nop>
-nmap <Leader>f [filer]
+nmap <Plug>(filer) <Nop>
+nmap <Leader>f <Plug>(filer)
 
-nmap [search] <Nop>
-nmap <Leader>s [search]
+nmap <Plug>(search) <Nop>
+nmap <Leader>s <Plug>(search)
 
-nmap <Leader>p [finder]
-nmap [finder] <Nop>
+nmap <Leader>p <Plug>(finder)
+nmap <Plug>(finder) <Nop>
 
-nnoremap [ft] <Nop>
-nmap <Leader>; [ft]
+nnoremap <Plug>(ft) <Nop>
+nmap <Leader>; <Plug>(ft)
 
-" nnoremap [ai] <Nop>
-" nmap <Leader>i [ai]
+" nnoremap <Plug>(ai) <Nop>
+" nmap <Leader>i <Plug>(ai)
 
 "=================================
 " _
@@ -257,20 +257,20 @@ nmap <Leader>; [ft]
 "
 "=================================
 
-" nnoremap [other]h :so $VIMRUNTIME/syntax/hitest.vim
-nnoremap [other]v :<C-u>tabedit $DOT_FILES/vimrc.vim<CR>
-nnoremap [other]d :<C-u>tabedit $DOT_FILES/dein.toml<CR>
-nnoremap [other]o :<C-u>tabedit $DOT_FILES/rc/options.rc.vim<CR>
-nnoremap [other]m :<C-u>tabedit $DOT_FILES/rc/mappings.rc.vim<CR>
-nnoremap [other]c :<C-u>tabedit $DOT_FILES/rc/command.rc.vim<CR>
-nnoremap [other]s :<C-u>tabedit $DOT_FILES/plugins/source/switch.vim.rc.vim<CR>
-nnoremap [edit]s :e ++enc=shift_jis ++ff=dos<CR>
-nnoremap [edit]u :e ++enc=utf-8 ++ff=unix<CR>
-nnoremap [edit]e :e ++enc=euc-jp<CR>
-nnoremap <expr> [edit]cc ':e ' . expand('%:p:h') . '/'
-nnoremap <expr> [edit]cv ':vs ' . expand('%:p:h') . '/'
-nnoremap <expr> [edit]cs ':sp ' . expand('%:p:h') . '/'
-nnoremap [edit]f :<C-u>set ft=
+" nnoremap <Plug>(other)h :so $VIMRUNTIME/syntax/hitest.vim
+nnoremap <Plug>(other)v :<C-u>tabedit $DOT_FILES/vimrc.vim<CR>
+nnoremap <Plug>(other)d :<C-u>tabedit $DOT_FILES/dein.toml<CR>
+nnoremap <Plug>(other)o :<C-u>tabedit $DOT_FILES/rc/options.rc.vim<CR>
+nnoremap <Plug>(other)m :<C-u>tabedit $DOT_FILES/rc/mappings.rc.vim<CR>
+nnoremap <Plug>(other)c :<C-u>tabedit $DOT_FILES/rc/command.rc.vim<CR>
+nnoremap <Plug>(other)s :<C-u>tabedit $DOT_FILES/plugins/source/switch.vim.rc.vim<CR>
+nnoremap <Plug>(edit)s :e ++enc=shift_jis ++ff=dos<CR>
+nnoremap <Plug>(edit)u :e ++enc=utf-8 ++ff=unix<CR>
+nnoremap <Plug>(edit)e :e ++enc=euc-jp<CR>
+nnoremap <expr> <Plug>(edit)cc ':e ' . expand('%:p:h') . '/'
+nnoremap <expr> <Plug>(edit)cv ':vs ' . expand('%:p:h') . '/'
+nnoremap <expr> <Plug>(edit)cs ':sp ' . expand('%:p:h') . '/'
+nnoremap <Plug>(edit)f :<C-u>set ft=
 
 " ++ }}}
 
@@ -298,7 +298,7 @@ nnoremap Ygl :<C-u>YankGitlabFileUrlWithLine<CR>
 nnoremap Ygb :<C-u>YankGitBranch<CR>
 
 try
-  nnoremap [other]r :<C-u>SourceCurrentFile<CR>
+  nnoremap <Plug>(other)r :<C-u>SourceCurrentFile<CR>
 catch
 endtry
 "}}}

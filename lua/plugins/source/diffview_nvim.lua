@@ -42,12 +42,12 @@ require'diffview'.setup {
     -- tabpage is a Diffview.
     view = {
       -- [c ]c でjumpできる
-      { "n", "[diff]s", actions.goto_file_split, { desc="open new split"} },    -- Open the file in a new split
-      { "n", "[diff]t", actions.goto_file_tab, { desc="open new tab" } },      -- Open the file in a new tabpage
-      { "n", "[diff]f", actions.focus_files, { desc="focus files panel"} },        -- Bring focus to the files panel
-      { "n", "[diff]b", actions.toggle_files, { desc="toggle files panel" } },       -- Toggle the files panel.
-      { "n", "[diff]j", actions.select_next_entry, { desc="select next entry" } },           -- Bring the cursor to the next file entry
-      { "n", "[diff]k", actions.select_prev_entry, { desc="select prev entry" } },
+      { "n", "<Plug>(diff)s", actions.goto_file_split, { desc="open new split"} },    -- Open the file in a new split
+      { "n", "<Plug>(diff)t", actions.goto_file_tab, { desc="open new tab" } },      -- Open the file in a new tabpage
+      { "n", "<Plug>(diff)f", actions.focus_files, { desc="focus files panel"} },        -- Bring focus to the files panel
+      { "n", "<Plug>(diff)b", actions.toggle_files, { desc="toggle files panel" } },       -- Toggle the files panel.
+      { "n", "<Plug>(diff)j", actions.select_next_entry, { desc="select next entry" } },           -- Bring the cursor to the next file entry
+      { "n", "<Plug>(diff)k", actions.select_prev_entry, { desc="select prev entry" } },
     },
     file_panel = {
       { "n", "j", actions.next_entry, { desc="next entry" } },           -- Bring the cursor to the next file entry
@@ -107,9 +107,9 @@ function _G.diffview_open_current_file_from_revision(revision)
 end
 
 
-vim.api.nvim_set_keymap("n", "[diff]d", ":lua diffview_open_current_file()<CR>", { noremap = false, silent = false, nowait = true })
-vim.api.nvim_set_keymap("n", "[diff]b", ":DiffviewOpen", { noremap = false, silent = false, nowait = true })
-vim.api.nvim_set_keymap("n", "[diff]D", ":DiffviewOpenCurrentFileFromRevision", { noremap = false, silent = false, nowait = true })
+vim.api.nvim_set_keymap("n", "<Plug>(diff)d", ":lua diffview_open_current_file()<CR>", { noremap = false, silent = false, nowait = true })
+vim.api.nvim_set_keymap("n", "<Plug>(diff)b", ":DiffviewOpen", { noremap = false, silent = false, nowait = true })
+vim.api.nvim_set_keymap("n", "<Plug>(diff)D", ":DiffviewOpenCurrentFileFromRevision", { noremap = false, silent = false, nowait = true })
 vim.api.nvim_create_user_command(
   'DiffviewOpenCurrentFileFromRevision',
   function(revision)
@@ -117,8 +117,8 @@ vim.api.nvim_create_user_command(
   end,
   { nargs = 1 }
 )
-vim.api.nvim_set_keymap("n", "[diff]h", ":DiffviewFileHistory % --no-merges<CR>", { noremap = false, silent = false, nowait = true })
-vim.api.nvim_set_keymap("n", "[diff]H", ":DiffviewFileHistory %<CR>", { noremap = false, silent = false, nowait = true })
+vim.api.nvim_set_keymap("n", "<Plug>(diff)h", ":DiffviewFileHistory % --no-merges<CR>", { noremap = false, silent = false, nowait = true })
+vim.api.nvim_set_keymap("n", "<Plug>(diff)H", ":DiffviewFileHistory %<CR>", { noremap = false, silent = false, nowait = true })
 
 vim.cmd("hi! DiffviewFilePanelSelected guifg=#DCA561")
-vim.api.nvim_set_keymap("n", "[diff]l", "v:DiffviewFileHistory<CR>", { noremap = false, silent = false, nowait = true })
+vim.api.nvim_set_keymap("n", "<Plug>(diff)l", "v:DiffviewFileHistory<CR>", { noremap = false, silent = false, nowait = true })

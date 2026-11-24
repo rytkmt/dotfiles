@@ -1,8 +1,8 @@
 local yaml = require("yaml_nvim")
 yaml.setup({ ft = { "yaml" } })
 
--- vim.api.nvim_set_keymap("n", "[ft]f", ":lua require('yaml_nvim').get_yaml_key()<CR>", { noremap = true, nowait = true })
-vim.keymap.set("n", "[ft]f", function() vim.notify(require('yaml_nvim').get_yaml_key()) end, { noremap = true, nowait = true })
+-- vim.api.nvim_set_keymap("n", "<Plug>(ft)f", ":lua require('yaml_nvim').get_yaml_key()<CR>", { noremap = true, nowait = true })
+vim.keymap.set("n", "<Plug>(ft)f", function() vim.notify(require('yaml_nvim').get_yaml_key()) end, { noremap = true, nowait = true })
 vim.api.nvim_create_autocmd({ "BufEnter", "CursorHold" }, {
   pattern = { "*.yml", "*.yaml" },
   callback = function()
@@ -18,5 +18,5 @@ vim.api.nvim_create_autocmd({ "BufEnter", "CursorHold" }, {
     vim.opt_local.winbar = require("yaml_nvim").get_yaml_key()
   end,
 })
-vim.api.nvim_set_keymap("n", "[ft]c", ":YAMLYankKey <CR>", { noremap = true, nowait = true })
-vim.api.nvim_set_keymap("n", "[ft]l", ":YAMLTelescope <CR>", { noremap = true, nowait = true })
+vim.api.nvim_set_keymap("n", "<Plug>(ft)c", ":YAMLYankKey <CR>", { noremap = true, nowait = true })
+vim.api.nvim_set_keymap("n", "<Plug>(ft)l", ":YAMLTelescope <CR>", { noremap = true, nowait = true })
