@@ -1,0 +1,8 @@
+# how_to_setting.md の「Password: <TOKEN>」は説明文のプレースホルダーで、秘密情報ではない
+filter = '''
+filter.matchesAny(attributes["path"], [`(^|/)how_to_setting\.md$`]) &&
+filter.containsAny(finding["line"], ["Password: <TOKEN>", "Password: トークン値"])
+'''
+
+[extend]
+useDefault = true

@@ -1,0 +1,13 @@
+#!/bin/bash
+# コミット前に、ステージされた変更に秘密情報が混ざっていないかを betterleaks で検査する。
+# betterleaks が見つからない環境では、警告を出してコミットは通す（検査は行われない）。
+set -u
+
+if ! command -v betterleaks >/dev/null 2>&1; then
+  echo "warning: betterleaks が見つからないため、秘密情報の検査をスキップしました" >&2
+  exit 0
+fi
+
+# 設定ファイルは相対パスで指定する（絶対パスだと betterleaks が設定ファイル自身も検査対象にしてしまう）
+cd "$(git rev-parse --show-toplevel)" || exit 1
+exec betterleaks git --staged --config .betterleaks.toml --redact --no-banner

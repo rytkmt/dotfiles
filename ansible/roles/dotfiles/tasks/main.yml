@@ -25,3 +25,14 @@
     - { src: luacheck,       dest: .config/luacheck }
     - { src: herdr/config.toml, dest: .config/herdr/config.toml }
     - { src: git/ignore,     dest: .gitignore }
+
+# コミット前の秘密情報検査（.githooks/pre-commit）を有効にする
+- name: Check core.hooksPath of dotfiles repo
+  ansible.builtin.command: git -C "{{ dotfiles_dir }}" config --local --get core.hooksPath
+  register: dotfiles_hooks_path
+  changed_when: false
+  failed_when: false
+
+- name: Set core.hooksPath to .githooks
+  ansible.builtin.command: git -C "{{ dotfiles_dir }}" config --local core.hooksPath .githooks
+  when: (dotfiles_hooks_path.stdout | trim) != ".githooks"

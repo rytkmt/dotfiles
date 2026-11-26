@@ -6,6 +6,7 @@ local navic_filetypes = {
 
 require('treesitter-context').setup({
   separator = '─',
+  max_lines = 3,
   on_attach = function(buf)
     return not vim.list_contains(navic_filetypes, vim.bo[buf].filetype)
   end,

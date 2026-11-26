@@ -1,0 +1,40 @@
+# betterleaks: 秘密情報の混入を検出するスキャナ（Gitleaks 作者陣による後継）。
+# v2 は RC 段階のため v1 系の安定版を固定する。v2 が安定したら移行ガイドに従って更新する。
+- name: Set betterleaks version
+  ansible.builtin.set_fact:
+    betterleaks_version: "1.10.1"
+
+- name: Check installed betterleaks version
+  ansible.builtin.command: "{{ ansible_env.HOME }}/.local/bin/betterleaks version"
+  register: betterleaks_installed
+  changed_when: false
+  failed_when: false
+
+- name: Install betterleaks when missing or different from the pinned version
+  when: betterleaks_installed.rc != 0 or (betterleaks_installed.stdout | trim) != betterleaks_version
+  block:
+    - name: Map ansible architecture to betterleaks release arch
+      ansible.builtin.set_fact:
+        betterleaks_arch: "{{ {'x86_64': 'x64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+
+    - name: Ensure ~/.local/bin exists
+      ansible.builtin.file:
+        path: "{{ ansible_env.HOME }}/.local/bin"
+        state: directory
+        mode: '0755'
+
+    - name: Download betterleaks release archive (sha256 verified)
+      ansible.builtin.get_url:
+        url: "https://github.com/betterleaks/betterleaks/releases/download/v{{ betterleaks_version }}/betterleaks_{{ betterleaks_version }}_linux_{{ betterleaks_arch }}.tar.gz"
+        dest: "/tmp/betterleaks_{{ betterleaks_version }}_linux_{{ betterleaks_arch }}.tar.gz"
+        checksum: "sha256:https://github.com/betterleaks/betterleaks/releases/download/v{{ betterleaks_version }}/checksums.txt"
+        mode: '0644'
+
+    - name: Extract betterleaks binary to ~/.local/bin
+      ansible.builtin.unarchive:
+        src: "/tmp/betterleaks_{{ betterleaks_version }}_linux_{{ betterleaks_arch }}.tar.gz"
+        dest: "{{ ansible_env.HOME }}/.local/bin"
+        remote_src: true
+        include:
+          - betterleaks
+        mode: '0755'

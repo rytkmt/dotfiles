@@ -40,7 +40,7 @@ git clone https://github.com/rytkmt/dotfiles.git
 git clone git@github.com:rytkmt/dotfiles-private.git
 ```
 
-dotfilesはHTTPS（Username: rytkmt, Password: トークン値）、dotfiles-privateはSSHで認証。
+dotfilesはHTTPS（Username: rytkmt, Password: <TOKEN>）、dotfiles-privateはSSHで認証。
 
 ### [手動] 本gitプロジェクト(dotfiles)の.git/config
 

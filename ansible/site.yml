@@ -2,6 +2,7 @@
   hosts: local
   roles:
     - common
+    - betterleaks
     - dotfiles
     - dotfiles_private
     - pixi

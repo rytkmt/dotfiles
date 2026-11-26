@@ -15,6 +15,7 @@
     mode: '0755'
   loop:
     - .claude
+    - .claude/hooks
     - .kiro
     - .kiro/agents
     - .kiro/settings
@@ -29,7 +30,9 @@
   loop:
     - { src: claude/skills,  dest: .claude/skills }
     - { src: claude/rules,   dest: .claude/rules }
-    - { src: claude/hooks,   dest: .claude/hooks }
+    # hooks はディレクトリごとではなくファイル単位でリンクする
+    # （~/.claude/hooks には他のツールが置いたスクリプトもあるため）
+    - { src: claude/hooks/rubocop-post-edit.sh, dest: .claude/hooks/rubocop-post-edit.sh }
 
 - name: Create Kiro symlinks
   ansible.builtin.file:
