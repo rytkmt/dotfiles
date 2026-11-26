@@ -22,3 +22,4 @@ shell = "zsh"
 # zsh-syntax-highlighting = { github = "zsh-users/zsh-syntax-highlighting" }
 zsh-autosuggestions = { github = "zsh-users/zsh-autosuggestions" }
 pure = { github = "sindresorhus/pure", use = ["async.zsh", "pure.zsh"], apply = ["fpath"] }
+zeno = { github = "yuki-yano/zeno.zsh", use = ["zeno-plugin.zsh"] }

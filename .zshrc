@@ -32,6 +32,15 @@ fi
 autoload -U compinit
 compinit -d ~/.zcompdump
 
+# zeno: 略語展開のみ有効化（スペース/エンターで ~/.config/zeno/config.yml のスニペットを展開）
+# ^R / ^G / ^X など既存の fzf バインドは変更しない
+if [[ -n $ZENO_LOADED ]]; then
+  bindkey ' '  zeno-auto-snippet
+  bindkey '^m' zeno-auto-snippet-and-accept-line
+  # 展開させずに実行したいとき
+  bindkey '^x^m' accept-line
+fi
+
 # zoxide: 訪問履歴ベースのディレクトリ移動（z <keyword> / zi で fzf 選択）。compinit の後に初期化する
 if command -v zoxide >/dev/null 2>&1; then
   eval "$(zoxide init zsh)"

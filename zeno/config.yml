@@ -1,0 +1,8 @@
+snippets:
+  - name: git
+    keyword: g
+    snippet: git
+
+  - name: vim
+    keyword: v
+    snippet: vim

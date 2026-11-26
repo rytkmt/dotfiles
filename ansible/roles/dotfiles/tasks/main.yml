@@ -20,6 +20,7 @@
     - { src: pandoc,         dest: .config/pandoc }
     - { src: nvim,           dest: .config/nvim }
     - { src: sheldon,        dest: .config/sheldon }
+    - { src: zeno,           dest: .config/zeno }
     - { src: bat,            dest: .config/bat }
     - { src: luacheck,       dest: .config/luacheck }
     - { src: herdr/config.toml, dest: .config/herdr/config.toml }
