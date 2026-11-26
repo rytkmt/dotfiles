@@ -12,6 +12,8 @@
   loop:
     - sheldon
     - csview
+    - zoxide
+    - vivid
 
 # crates.io 版 silicon 0.5.2 は依存の time 0.3.30 が新しい rustc でコンパイルできないため git master から入れる
 - name: Install silicon from git

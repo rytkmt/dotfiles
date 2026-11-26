@@ -32,6 +32,25 @@ fi
 autoload -U compinit
 compinit -d ~/.zcompdump
 
+# zoxide: 訪問履歴ベースのディレクトリ移動（z <keyword> / zi で fzf 選択）。compinit の後に初期化する
+if command -v zoxide >/dev/null 2>&1; then
+  eval "$(zoxide init zsh)"
+  # zi の fzf 操作感を ^G(fzf-src) に揃える（スコア順は維持）
+  export _ZO_FZF_OPTS="--reverse --no-sort --preview 'cd {2..} && ls -Cp -T 0 -w \$FZF_PREVIEW_COLUMNS --color=always --group-directories-first; setopt nonomatch; ls -Cpd -T 0 -w \$FZF_PREVIEW_COLUMNS --color=always --group-directories-first .[!.]* 2>/dev/null' --preview-window=down:40%"
+
+  # ^H: 入力が空のときだけ zi を起動、入力があれば通常の backward-delete-char
+  function zoxide-interactive-or-backspace() {
+    if [[ -z $BUFFER ]]; then
+      BUFFER="zi"
+      zle accept-line
+    else
+      zle backward-delete-char
+    fi
+  }
+  zle -N zoxide-interactive-or-backspace
+  bindkey '^H' zoxide-interactive-or-backspace
+fi
+
 # shift-tabで候補を逆戻り
 bindkey "\e[Z" reverse-menu-complete
 
