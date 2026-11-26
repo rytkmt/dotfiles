@@ -25,10 +25,19 @@
   changed_when: false
 
 # Python: neovim venv
-- name: Create neovim python venv
+# pixi の Python が更新されると、venv 内の site-packages（古い minor version）と
+# bin/python3 が指す Python がずれて pip が使えなくなる。壊れていたら作り直す。
+- name: Check neovim python venv works
   ansible.builtin.command:
-    cmd: "{{ ansible_env.HOME }}/.pixi/bin/python3 -m venv {{ ansible_env.HOME }}/.venvs/neovim"
-    creates: "{{ ansible_env.HOME }}/.venvs/neovim/bin/python3"
+    cmd: "{{ ansible_env.HOME }}/.venvs/neovim/bin/python3 -m pip --version"
+  register: neovim_venv_check
+  changed_when: false
+  failed_when: false
+
+- name: Create (or recreate broken) neovim python venv
+  ansible.builtin.command:
+    cmd: "{{ ansible_env.HOME }}/.pixi/bin/python3 -m venv --clear {{ ansible_env.HOME }}/.venvs/neovim"
+  when: neovim_venv_check.rc != 0
 
 - name: Install python pip packages in neovim venv
   ansible.builtin.pip:
