@@ -82,7 +82,7 @@ class SandboxEnvTest(unittest.TestCase):
 
     def test_path_uses_only_existing_tool_dirs_in_order(self):
         env = sbx.sandbox_env({}, "/h", ["/h/.rbenv", "/h/.pixi", "/h/.local/bin"])
-        self.assertEqual(env["PATH"], "/h/.rbenv/shims:/h/.pixi/bin:/h/.local/bin:/usr/local/bin:/usr/bin:/bin")
+        self.assertEqual(env["PATH"], "/h/.rbenv/shims:/h/.rbenv/bin:/h/.pixi/bin:/h/.local/bin:/usr/local/bin:/usr/bin:/bin")
         env = sbx.sandbox_env({}, "/h", [])
         self.assertEqual(env["PATH"], "/usr/local/bin:/usr/bin:/bin")
 

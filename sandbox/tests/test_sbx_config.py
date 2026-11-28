@@ -110,6 +110,13 @@ class KiroOutputsExceptionTest(HomeFixture):
         self.assertTrue(has_seq(args, ["--bind", str(self.home / ".kiro/outputs"), str(self.home / ".kiro/outputs")]))
         self.assertLess(args.index(str(self.home / ".kiro/agents")), args.index(str(self.home / ".kiro/outputs")))
 
+    def test_private_kiro_references_is_an_exception_but_the_rest_of_private_is_not(self):
+        (self.private / "kiro" / "references").mkdir(parents=True)
+        (self.private / "kiro" / "agents").mkdir(parents=True)
+        self.assertIsNone(sbx.denied_reason(self.private / "kiro/references", self.home))
+        for p in (self.private, self.private / "kiro", self.private / "kiro/agents", self.private / "secret.zsh"):
+            self.assertIsNotNone(sbx.denied_reason(p, self.home), p)
+
     def test_kiro_outputs_is_no_longer_a_sandbox_specific_state_dir(self):
         self.assertNotIn("outputs", sbx.KIRO_STATE_DIRS)
 

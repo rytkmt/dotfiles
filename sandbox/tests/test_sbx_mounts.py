@@ -306,8 +306,8 @@ class BuildPlanTest(GitFixture):
 class GitConfigTest(unittest.TestCase):
     def test_render_gitconfig(self):
         self.assertEqual(sbx.render_gitconfig("Taro Yamada", "t@example.com"),
-                         '[user]\n\tname = "Taro Yamada"\n\temail = "t@example.com"\n')
-        self.assertEqual(sbx.render_gitconfig(None, None), "\n")
+                         '[user]\n\tname = "Taro Yamada"\n\temail = "t@example.com"\n[push]\n\tdefault = current\n')
+        self.assertEqual(sbx.render_gitconfig(None, None), "[push]\n\tdefault = current\n")
 
     def test_render_gitconfig_escapes_quotes_and_backslashes(self):
         self.assertIn('name = "a\\"b\\\\c"', sbx.render_gitconfig('a"b\\c', None))
@@ -319,7 +319,7 @@ class GitConfigTest(unittest.TestCase):
 
     def test_render_gitconfig_with_excludes_file(self):
         self.assertEqual(sbx.render_gitconfig(None, None, "/run/sbx/sock/gitignore"),
-                         '[core]\n\texcludesfile = "/run/sbx/sock/gitignore"\n')
+                         '[core]\n\texcludesfile = "/run/sbx/sock/gitignore"\n[push]\n\tdefault = current\n')
         self.assertTrue(sbx.render_gitconfig("a", "b", "/x").startswith("[user]\n"))
 
 

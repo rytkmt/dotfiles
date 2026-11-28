@@ -44,7 +44,8 @@
     [shell]
     path = "/usr/bin/zsh"           # tmux で開くシェル（既定は /bin/bash）
   見せてはいけないもの（~/.ssh、~/.aws、~/.zprofile.local、~/.zsh_history、~/git/dotfiles-private など）は、ro や rw に書くと
-  エラー。ただし ~/.kiro/outputs（Kiro の成果物の置き場）は、~/.kiro の中でも、例外として見せられる。
+  エラー。ただし ~/.kiro/outputs（Kiro の成果物の置き場）と ~/git/dotfiles-private/kiro/references（steering が読む手順の
+  メモ）は、例外として見せられる。
   プロファイルの内容は、ここに足される。
 
 プロファイル（~/.config/sbx/profiles/NAME.toml。環境変数 SBX_PROFILE_DIR で変更）:
@@ -119,7 +120,7 @@ DENIED_HOME_PATHS = (".ssh", ".aws", ".gnupg", ".netrc", ".git-credentials", ".d
                      ".config/glab-cli", ".zprofile.local", ".zsh_history", ".bash_history", ".kiro", ".local/share/kiro-cli",
                      ".local/share/sbx", ".config/sbx", "git/dotfiles-private")
 # 見せてはいけないものの中でも、例外として、設定ファイルで見せてよいもの（ホームからの相対パス）
-DENIED_EXCEPTIONS = (".kiro/outputs",)
+DENIED_EXCEPTIONS = (".kiro/outputs", "git/dotfiles-private/kiro/references")   # steering が読むよう指示する手順のメモ
 ENV_NAME_RE = r"[A-Za-z_][A-Za-z0-9_]*"
 DEFAULT_LINK_EXCLUDE = ("production", "staging")   # 常に有効。プロファイルは追加だけできる
 LINK_SCAN_MAX_DEPTH = 6
@@ -799,7 +800,8 @@ def gitlab_env(gitlab):
 def sandbox_env(environ, home, tool_dirs, pass_env=(), extra=None, path_prefix=()):
     """サンドボックスに渡す環境変数。許可したものと、固定の値だけ。"""
     env = {k: environ[k] for k in (*BASE_PASS_ENV, *pass_env) if k in environ}
-    shims = [str(Path(home) / ".rbenv/shims")] if str(Path(home) / ".rbenv") in tool_dirs else []
+    # rbenv は、shims に加えて、rbenv 自体（bin）も使えるようにする（git のフックが rbenv exec を使うことがあるため）
+    shims = [str(Path(home) / ".rbenv/shims"), str(Path(home) / ".rbenv/bin")] if str(Path(home) / ".rbenv") in tool_dirs else []
     bins = [str(Path(home) / ".pixi/bin")] if str(Path(home) / ".pixi") in tool_dirs else []
     local = [str(Path(home) / ".local/bin")] if str(Path(home) / ".local/bin") in tool_dirs else []
     env["PATH"] = ":".join([*path_prefix, *shims, *bins, *local, "/usr/local/bin", "/usr/bin", "/bin"])
@@ -1031,6 +1033,9 @@ def render_gitconfig(name, email, excludes_path=None, gitlab_host=None):
             lines.append(f"\temail = {_q(email)}")
     if excludes_path:
         lines += ["[core]", f"\texcludesfile = {_q(excludes_path)}"]
+    # .git/config は読み取り専用なので、git push -u の upstream は保存できない。upstream がなくても、git push が、
+    # 同じ名前のリモートのブランチに push するようにする。
+    lines += ["[push]", "\tdefault = current"]
     if gitlab_host:
         # HTTPS の認証は、環境変数 GITLAB_TOKEN（起動ラッパーが secrets/ から設定する）を、その場で返す
         helper = '!f() { test "$1" = get && printf \'username=oauth2\\npassword=%s\\n\' "$GITLAB_TOKEN"; }; f'

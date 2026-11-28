@@ -60,8 +60,15 @@ wait "$PID" 2>/dev/null
 check "秘密の値が、どのプロセスの引数にも出ない" test "$leak" = 0
 
 echo "== 見せてはいけないもの"
-OUT=$(zsh_in 'for p in ~/.zprofile.local ~/git/dotfiles-private ~/.ssh ~/.aws ~/.config/glab-cli ~/.git-credentials; do [ -e "$p" ] && echo "visible:$p"; done; echo done')
-check ".zprofile.local、dotfiles-private、~/.ssh、~/.aws、glab と git の認証情報が見えない" test "$OUT" = "done"
+OUT=$(zsh_in 'for p in ~/.zprofile.local ~/git/dotfiles-private/sandbox ~/git/dotfiles-private/kiro/agents ~/git/dotfiles-private/kiro/steering ~/.ssh ~/.aws ~/.config/glab-cli ~/.git-credentials; do [ -e "$p" ] && echo "visible:$p"; done; echo done')
+check ".zprofile.local、dotfiles-private（references 以外）、~/.ssh、~/.aws、glab と git の認証情報が見えない" test "$OUT" = "done"
+if grep -q 'dotfiles-private/kiro/references' "$CONFIG"; then
+  check "  dotfiles-private の kiro/references は、読める（steering が読むよう指示するため）" test -n "$($SBX --log "$LOG" "$WT" -- sh -c 'ls $HOME/git/dotfiles-private/kiro/references' 2>/dev/null)"
+  check "  kiro/references には、書き込めない" bash -c "! $SBX --log '$LOG' '$WT' -- sh -c 'touch \$HOME/git/dotfiles-private/kiro/references/x' 2>/dev/null"
+fi
+OUT=$($SBX --log "$LOG" "$WT" -- bash -c 'command -v rbenv; git config --get push.default' 2>/dev/null)
+check "素の bash でも rbenv が使える（git のフックの rbenv exec のため）" contains "$OUT" "/.rbenv/bin/rbenv"
+check "git の push.default が current（upstream がなくても push できる）" contains "$OUT" "current"
 check "ホストの履歴は見えない（サンドボックス専用の履歴は、ホストのものと別）" bash -c "[ \"\$($SBX --log '$LOG' '$WT' -- sh -c 'wc -l < \$HOME/.zsh_history')\" != \"$(wc -l < "$HOME/.zsh_history")\" ] || [ \"$(wc -l < "$HOME/.zsh_history")\" = 0 ]"
 printf '[mounts]\nro = ["~/.ssh"]\n' > "$WORK/bad.toml"
 check "設定ファイルに ~/.ssh を書くと、エラーで止まる" bash -c "! SBX_CONFIG='$WORK/bad.toml' $SBX --log '$LOG' '$WT' -- true 2>/dev/null"
