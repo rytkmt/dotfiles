@@ -29,6 +29,11 @@ $T show-options -g prefix > prefix
 $T show-options -g prefix2 >> prefix
 $T list-keys -T prefix d > key_d 2>&1
 $T list-keys -T prefix q > key_q 2>&1
+command -v herdr-open-nvim > shim_path
+echo hello > opened.txt
+herdr-open-nvim opened.txt > shim_out 2>&1; echo $? >> shim_out
+sleep 2
+$T list-panes -F '#{pane_current_command}' > panes_after_open
 echo "$TMUX" > tmux_env
 sleep 1
 $T kill-server
@@ -70,6 +75,8 @@ check "  prefix は C-b（押すキーは ctrl+shift+b。herdr が 0x02 とし�
 check "  離脱（prefix d）は、ウィンドウを閉じる操作になり、detach ではない" bash -c "! grep -q detach '$WT/key_d'"
 check "  prefix q は、離脱が無効だと表示するだけ" grep -q "display-message" "$WT/key_q"
 check "tmux の中である（TMUX が設定されている）" grep -q "/run/sbx/tmux/sock" "$WT/tmux_env"
+check "herdr-open-nvim は、sbx の置き換え（/run/sbx/bin）が使われる" grep -qx "/run/sbx/bin/herdr-open-nvim" "$WT/shim_path"
+check "  置き換えは、tmux を右に分割して、nvim でファイルを開く" bash -c "grep -qx 0 '$WT/shim_out' && grep -qx nvim '$WT/panes_after_open'"
 
 echo "== 後始末"
 sleep 1

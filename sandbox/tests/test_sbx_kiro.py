@@ -415,6 +415,22 @@ class TmuxStateMirrorTest(unittest.TestCase):
         self.assertEqual(self.calls[-1][:2], ("pane", "release-agent"))
 
 
+class ShimFilesTest(unittest.TestCase):
+    def test_only_executable_files_are_shims(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "b-tool").write_text("#!/bin/sh\n")
+            (Path(d) / "b-tool").chmod(0o755)
+            (Path(d) / "a-tool").write_text("#!/bin/sh\n")
+            (Path(d) / "a-tool").chmod(0o755)
+            (Path(d) / "README").write_text("x")
+            (Path(d) / "sub").mkdir()
+            self.assertEqual([p.name for p in sbx.shim_files(d)], ["a-tool", "b-tool"])
+        self.assertEqual(sbx.shim_files("/nonexistent"), [])
+
+    def test_the_repository_ships_the_herdr_open_nvim_shim(self):
+        self.assertIn("herdr-open-nvim", [p.name for p in sbx.shim_files()])
+
+
 class HerdrHelpersTest(unittest.TestCase):
     def test_pane_id_only_inside_herdr(self):
         self.assertEqual(sbx.herdr_pane_id({"HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p2"}), "w1:p2")

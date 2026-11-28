@@ -1,0 +1,11 @@
+#!/bin/bash
+# sbx の置き換え: サンドボックスの中では herdr に届かないので（ソケットを見せていない）、ホストの herdr-open-nvim の代わりに、
+# サンドボックスの中の tmux で、今のウィンドウを右に分割して、nvim でファイルを開く。
+# sbx が、サンドボックスの PATH の先頭（/run/sbx/bin）に置く。ホストの herdr-open-nvim は、sbx のことを知らない。
+if [ $# -eq 0 ]; then
+  echo "Usage: herdr-open-nvim <file_path>"
+  exit 1
+fi
+socket=${TMUX%%,*}
+socket=${socket:-/run/sbx/tmux/sock}
+exec tmux -S "$socket" split-window -h -c "$PWD" nvim "$1"

@@ -190,6 +190,7 @@ class DbPlanTest(unittest.TestCase):
         self.assertEqual(plan.relay_specs, ["18080=/run/sbx/sock/proxy.sock", "5432=/run/sbx/sock/pg.sock", "6379=/run/sbx/sock/redis.sock"])
         self.assertIn((sbx.REPO / "bin" / "pspe", "/run/sbx/bin/pspe"), plan.extra_ro_files)
         self.assertIn((sbx.REPO / "bin" / "sbx", "/run/sbx/bin/sbx"), plan.extra_ro_files)   # sbx show のため、常に
+        self.assertIn((sbx.SHIMS_DIR / "herdr-open-nvim", "/run/sbx/bin/herdr-open-nvim"), plan.extra_ro_files)   # 置き換え
         self.assertIn(self.root / "data" / "sbx" / "slotlock", plan.rw)
 
     def test_missing_settings_file_is_an_error(self):

@@ -29,6 +29,8 @@
   - worktree 内のシンボリックリンク（共有の設定のリポジトリなどへのもの）は、リンク先のファイルだけを読み取り専用で見せる。
     名前かパスに production / staging を含むもの、ディレクトリへのリンクは見せない。
   - 終了時に、外側のプロセスと unix ソケットを後始末する。
+  - ホストのコマンドのうち、サンドボックスの中では動かないもの（herdr を操作するものなど）は、sandbox/shims/ の同じ名前の
+    置き換えが、PATH の先頭（/run/sbx/bin）で使われる（例: herdr-open-nvim は、サンドボックスの中の tmux で開く）。
   - サンドボックスの中では、環境変数 SBX_WORKSPACES に、書き込み可の worktree（: 区切り。最初のものが作業ディレクトリ）が入る。
     どこに書けるのかが分からなくなったときは、echo $SBX_WORKSPACES で確かめられる。
 
@@ -144,7 +146,16 @@ KIRO_STATE_DIRS = ("sessions", "session-index", "logs", "checkpoints")   # outpu
 KIRO_RO_ITEMS = ("agents/sandbox.json", "steering", "skills")   # ~/.kiro から、読み取り専用で見せるもの（リンクは、実体を見せる）
 KIRO_COMMAND = ["kiro-cli", "chat", "--agent", "sandbox"]
 EXPOSED_REPO_BINS = ("pspe",)
-ALWAYS_EXPOSED_BINS = ("sbx",)    # どのプロファイルでも、サンドボックスの中の PATH に出す（sbx show のため）       # DB を使うプロファイルで、サンドボックス内の PATH に出す、dotfiles の bin のコマンド
+ALWAYS_EXPOSED_BINS = ("sbx",)    # どのプロファイルでも、サンドボックスの中の PATH に出す（sbx show のため）
+SHIMS_DIR = SANDBOX_DIR / "shims"  # サンドボックスの中で、ホストのコマンドを置き換えるもの（同じ名前で、PATH の先頭に出す）
+
+
+def shim_files(directory=None):
+    """sandbox/shims/ の中の、実行できるファイル（名前順）。"""
+    directory = Path(directory or SHIMS_DIR)
+    if not directory.is_dir():
+        return []
+    return [p for p in sorted(directory.iterdir()) if p.is_file() and os.access(p, os.X_OK)]       # DB を使うプロファイルで、サンドボックス内の PATH に出す、dotfiles の bin のコマンド
 
 # サンドボックス内の起動ラッパー: 引数は N、中継スクリプト、中継の指定 N 個、コマンド。
 # 中継を裏で起動し、すべてのポートが開くのを待ってから、コマンドに置き換わる。
@@ -1328,6 +1339,7 @@ def build_plan(args, home, tool_dirs, config=None):
     plan.worktrees = list(rw_dirs)
     plan.warnings += warnings
     plan.extra_ro_files += [(REPO / "bin" / name, f"{INNER_BIN_DIR}/{name}") for name in ALWAYS_EXPOSED_BINS]
+    plan.extra_ro_files += [(p, f"{INNER_BIN_DIR}/{p.name}") for p in shim_files()]
     plan.gitlab = profile.gitlab
     home_pairs, w = plan_home_mounts(config.ro, home)
     plan.extra_ro_files += home_pairs
