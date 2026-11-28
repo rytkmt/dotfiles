@@ -45,9 +45,28 @@
     - { src: kiro/steering,                 dest: .kiro/steering }
     - { src: kiro/agents/default.json,      dest: .kiro/agents/default.json }
     - { src: kiro/agents/lightweight.json,  dest: .kiro/agents/lightweight.json }
+    - { src: kiro/agents/sandbox.json,      dest: .kiro/agents/sandbox.json }
     - { src: kiro/settings/mcp.json,        dest: .kiro/settings/mcp.json }
     - { src: kiro/settings/cli.json,        dest: .kiro/settings/cli.json }
     - { src: kiro/settings/kiro_cli_theme.json, dest: .kiro/settings/kiro_cli_theme.json }
+
+- name: Ensure ~/.config/sbx exists (private; also holds the DB credentials)
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.config/sbx"
+    state: directory
+    mode: '0700'
+
+- name: Create sbx symlinks (allowlist and profiles)
+  ansible.builtin.file:
+    src: "{{ dotfiles_private_dir }}/{{ item.src }}"
+    dest: "{{ ansible_env.HOME }}/{{ item.dest }}"
+    state: link
+    force: true
+  loop:
+    - { src: sandbox/allowlist.txt, dest: .config/sbx/allowlist.txt }
+    - { src: sandbox/profiles,      dest: .config/sbx/profiles }
+    - { src: sandbox/config.toml,   dest: .config/sbx/config.toml }
+    - { src: sandbox/smoke.env,     dest: .config/sbx/smoke.env }
 
 - name: Create Kiro hooks symlinks
   ansible.builtin.file:

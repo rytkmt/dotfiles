@@ -25,6 +25,8 @@
       - libxcb-composite0-dev
       - httpie
       - direnv
+      - bubblewrap
+      - postgresql-client
     state: present
     update_cache: true
 

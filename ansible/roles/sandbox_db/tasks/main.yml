@@ -1,0 +1,135 @@
+# sandbox_db: sbx（bwrap のサンドボックス）のテスト用に、PostgreSQL の専用ロールを作る。
+#
+# - 非スーパーユーザー、CREATEDB のみ。既存の DB は所有しない。
+#   スロット用の DB（プロファイルの database_prefix に番号を付けたもの）は、pspe の再構築で、このロール自身が作って所有する。
+# - 資格情報は ~/.config/sbx/db.toml（権限 600）に、初回だけ生成する。リポジトリには入れない。
+# - PostgreSQL に postgres ユーザーで接続できない環境では、何もしない。
+# - postgres ユーザーでの操作は root から runuser で行う（非特権ユーザーへの become で、
+#   Ansible の一時ファイルの権限エラーが出ないようにするため）。実行には sudo が要る（--ask-become-pass）。
+- name: Validate the role name
+  ansible.builtin.assert:
+    that: sandbox_db_user is match('^[a-z_][a-z0-9_]*$')
+    fail_msg: "sandbox_db_user は小文字・数字・アンダースコアだけにしてください: {{ sandbox_db_user }}"
+
+- name: Check PostgreSQL is reachable as the postgres OS user
+  become: true
+  ansible.builtin.command: runuser -u postgres -- psql -X -tAc "select 1"
+  register: sandbox_db_pg
+  changed_when: false
+  failed_when: false
+
+- name: Skip when PostgreSQL is not available
+  ansible.builtin.debug:
+    msg: "PostgreSQL に postgres ユーザーで接続できないため、sandbox_db をスキップします。"
+  when: sandbox_db_pg.rc != 0
+
+- name: Configure the sandbox DB role
+  when: sandbox_db_pg.rc == 0
+  block:
+    - name: Ensure the credentials directory exists
+      ansible.builtin.file:
+        path: "{{ sandbox_db_credentials | dirname }}"
+        state: directory
+        mode: '0700'
+
+    - name: Generate credentials (first time only)
+      ansible.builtin.shell: |
+        umask 077
+        pw=$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)
+        printf 'user = "%s"\npassword = "%s"\n' "{{ sandbox_db_user }}" "$pw" > "{{ sandbox_db_credentials }}"
+      args:
+        executable: /bin/bash
+        creates: "{{ sandbox_db_credentials }}"
+      no_log: true
+
+    - name: Ensure the credentials file is private
+      ansible.builtin.file:
+        path: "{{ sandbox_db_credentials }}"
+        mode: '0600'
+
+    - name: Read the credentials
+      ansible.builtin.slurp:
+        src: "{{ sandbox_db_credentials }}"
+      register: sandbox_db_cred_raw
+      no_log: true
+
+    - name: Extract the password
+      ansible.builtin.set_fact:
+        sandbox_db_pw: "{{ (sandbox_db_cred_raw.content | b64decode | regex_search('password = \"([^\"]+)\"', '\\1'))[0] }}"
+      no_log: true
+
+    - name: Check whether the role exists
+      become: true
+      ansible.builtin.command: >-
+        runuser -u postgres -- psql -X -tAc
+        "select 1 from pg_roles where rolname = '{{ sandbox_db_user }}'"
+      register: sandbox_db_role_exists
+      changed_when: false
+
+    - name: Create the role (non-superuser, CREATEDB only)
+      become: true
+      ansible.builtin.shell: |
+        set -eu
+        {
+          printf '\\set pw %s\n' "'$SBX_DB_PW'"
+          printf "CREATE ROLE {{ sandbox_db_user }} LOGIN NOSUPERUSER NOCREATEROLE CREATEDB PASSWORD :'pw';\n"
+        } | runuser -u postgres -- psql -X -v ON_ERROR_STOP=1
+      args:
+        executable: /bin/bash
+      environment:
+        SBX_DB_PW: "{{ sandbox_db_pw }}"
+      when: (sandbox_db_role_exists.stdout | trim) != '1'
+      no_log: true
+
+    - name: Reset the role password to match the credentials file
+      become: true
+      ansible.builtin.shell: |
+        set -eu
+        {
+          printf '\\set pw %s\n' "'$SBX_DB_PW'"
+          printf "ALTER ROLE {{ sandbox_db_user }} PASSWORD :'pw';\n"
+        } | runuser -u postgres -- psql -X -v ON_ERROR_STOP=1
+      args:
+        executable: /bin/bash
+      environment:
+        SBX_DB_PW: "{{ sandbox_db_pw }}"
+      when: sandbox_db_reset_password | bool and (sandbox_db_role_exists.stdout | trim) == '1'
+      no_log: true
+
+    - name: Verify the role attributes (not superuser, can create databases only)
+      become: true
+      ansible.builtin.command: >-
+        runuser -u postgres -- psql -X -tAc
+        "select rolsuper, rolcreatedb, rolcreaterole from pg_roles where rolname = '{{ sandbox_db_user }}'"
+      register: sandbox_db_attrs
+      changed_when: false
+      failed_when: (sandbox_db_attrs.stdout | trim) != 'f|t|f'
+
+    - name: Check whether PUBLIC can create objects in the postgres database's public schema
+      become: true
+      ansible.builtin.command: >-
+        runuser -u postgres -- psql -X -d postgres -tAc
+        "select count(*) from pg_namespace n, aclexplode(n.nspacl) a
+        where n.nspname = 'public' and a.grantee = 0 and a.privilege_type = 'CREATE'"
+      register: sandbox_db_public_create
+      changed_when: false
+
+    # sbx は、スロットの DB を作るために、postgres DB に接続できる必要がある。PostgreSQL 14 の既定では、全ロールが
+    # public スキーマに関数などを作れるため、そこに仕込まれたものを、ホスト側のスーパーユーザーのセッション
+    # （pspe の DB 再構築など）が実行するおそれがある。postgres DB は通常、何も置かないので、塞いでも影響がない。
+    # （他の DB には、sbx の中継（sandbox/relay_out.py）が、そもそも接続させない。）
+    - name: Revoke CREATE on the public schema of the postgres database from PUBLIC
+      become: true
+      ansible.builtin.command: >-
+        runuser -u postgres -- psql -X -d postgres -v ON_ERROR_STOP=1
+        -c "REVOKE CREATE ON SCHEMA public FROM PUBLIC"
+      when: (sandbox_db_public_create.stdout | trim) != '0'
+
+    - name: Verify the role can log in over TCP with the generated password
+      ansible.builtin.command: psql -X -h 127.0.0.1 -U "{{ sandbox_db_user }}" -d postgres -tAc "select 1"
+      environment:
+        PGPASSWORD: "{{ sandbox_db_pw }}"
+      register: sandbox_db_login
+      changed_when: false
+      failed_when: (sandbox_db_login.stdout | trim) != '1'
+      no_log: true

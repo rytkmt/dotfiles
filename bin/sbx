@@ -1,0 +1,1530 @@
+#!/usr/bin/env python3
+"""sbx — bwrap のサンドボックスでコマンドを実行する。標準ライブラリのみ。
+
+使い方:
+    sbx [オプション] [-- KIRO_ARGS...]                 # fzf で worktree を選ぶ（手動で使うとき）
+    sbx -w [オプション] WORKTREE... [-- KIRO_ARGS...]   # worktree を引数で渡す（AI やスクリプトから使うとき）
+    sbx show                                          # サンドボックスの中で: 書き込み可の worktree を表示する
+
+  サンドボックスを作り、その中で tmux を開く（今の端末・herdr のペインの中で）。1つ目のウィンドウで Kiro
+  （kiro-cli chat --agent sandbox）を、2つ目のウィンドウでシェルを開く。tmux の中のウィンドウとペインは、すべて同じ
+  サンドボックスを共有する。tmux を抜けると、サンドボックスは終わる。
+  既定      環境変数 REPOS（: 区切りのディレクトリ。例: ~/workspace:~/git）の直下のディレクトリから、fzf で選ぶ
+             （Tab で複数選択。カレントディレクトリは、選択済みで先頭に出る）。カレントディレクトリを選んでいれば、
+             それが作業ディレクトリになり、選んでいなければ、一覧の先頭のものになる。端末がないときは、エラー（-w を使う）。
+  -w WORKTREE...  書き込み可で見せる作業ディレクトリを、引数で渡す（ホストと同じ絶対パス）。最初のものが作業ディレクトリ。
+  KIRO_ARGS  kiro-cli chat に渡す引数（例: 最初の指示）。Kiro が使えないとき（ホストで未ログインなど）は、シェルだけを開く。
+
+  オプション: -w、--profile NAME、--ro PATH、--mode {log,enforce}、--allow FILE、--allow-ports PORTS、--log FILE、
+             --pass-env NAME、-v/--verbose、--dry-run（詳しくは、sbx --help の後半か、argparse のヘルプ: sbx -h）
+
+サンドボックスの性質:
+  - ネットワークを持たない（lo のみ）。外へ出る通信は、許可リスト付きのプロキシ（sandbox/egress_proxy.py）だけを、
+    unix ソケットと中継（sandbox/relay.py）経由で通る。名前解決もプロキシ側で行う。
+  - ホームは空の tmpfs で隠し、ツールの置き場（~/.local/bin、~/.pixi、~/.rbenv）だけを読み取り専用で戻す。
+  - /run（docker.sock などを含む）、/mnt（Windows のドライブ）、/tmp は空の tmpfs。それ以外のシステム領域は読み取り専用。
+  - 環境変数は、許可したものだけを渡す（--pass-env で追加）。ホストの秘密が環境変数経由で漏れない。
+  - git: worktree の .git 本体は書き込み可（コミットできる）。ただし hooks と config、.git ポインタファイルは読み取り専用
+    （ホストで git を実行したときに、サンドボックス内で仕込まれたコードが動くのを防ぐ）。
+  - worktree 内のシンボリックリンク（共有の設定のリポジトリなどへのもの）は、リンク先のファイルだけを読み取り専用で見せる。
+    名前かパスに production / staging を含むもの、ディレクトリへのリンクは見せない。
+  - 終了時に、外側のプロセスと unix ソケットを後始末する。
+  - サンドボックスの中では、環境変数 SBX_WORKSPACES に、書き込み可の worktree（: 区切り。最初のものが作業ディレクトリ）が入る。
+    どこに書けるのかが分からなくなったときは、echo $SBX_WORKSPACES で確かめられる。
+
+全体の設定ファイル（~/.config/sbx/config.toml。環境変数 SBX_CONFIG で変更。なくてもよい）:
+    [env]
+    pass = ["GITLAB_HOST"]          # 値をそのまま渡す環境変数（秘密でないもの。bwrap の引数に載るので、ps で見える）
+    secrets = ["GITLAB_TOKEN"]      # 一時ファイル経由で渡す環境変数（秘密。ps に出ない）。値は、sbx を起動したシェルから取る
+    [mounts]
+    ro = ["~/.zshrc", "~/.config/sheldon"]   # 読み取り専用で見せる、ホームの設定ファイルなど（~ と glob。リンクは実体を見せる）
+    rw = ["~/.kiro/outputs"]        # ホストのものを、書き込み可で共有する（サンドボックスの中の変更が、ホストに残る）
+    state = ["~/.zsh_history", "~/.local/share/zoxide/"]   # サンドボックス専用の、書き込み可の領域（ホストのものは見せない。
+                                    # 初回は空。末尾が / ならディレクトリ）。中身は ~/.local/share/sbx/state/ に残る
+    [shell]
+    path = "/usr/bin/zsh"           # tmux で開くシェル（既定は /bin/bash）
+  見せてはいけないもの（~/.ssh、~/.aws、~/.zprofile.local、~/.zsh_history、~/git/dotfiles-private など）は、ro や rw に書くと
+  エラー。ただし ~/.kiro/outputs（Kiro の成果物の置き場）は、~/.kiro の中でも、例外として見せられる。
+  プロファイルの内容は、ここに足される。
+
+プロファイル（~/.config/sbx/profiles/NAME.toml。環境変数 SBX_PROFILE_DIR で変更）:
+    [mounts]
+    ro = ["~/workspace"]            # 読み取り専用で見せるディレクトリ（glob 可）
+    rw = []                         # 追加で書き込み可にするディレクトリ
+    [links]
+    exclude = ["secret"]            # 見せないリンクの印（production / staging は常に含まれる）
+    [env]
+    pass = ["FOO"]                  # サンドボックスへ渡す環境変数（config.toml の [env] と同じ。secrets も書ける）
+    [gitlab]
+    host = "gitlab.example.com"     # glab と git（HTTPS）で使う GitLab。token_env = "GITLAB_TOKEN"（省略時の値）
+    [db]                            # テスト用の DB を、専用ロールとサンドボックス専用のスロットで使う
+    settings_files = ["config/settings/test.local.yml"]   # db.user と db.password を、専用ロールに差し替える設定ファイル
+    # slot_min = 91, slot_max = 99, pg_port = 5432, redis_port = 6379, database_prefix = "test_db"（省略時の値）
+  WORKTREE ごとに、その名前（"app__feature" なら "app"）のプロファイルを読んで、合わせて使う（app と core を渡せば、
+  両方のプロファイルが効く）。ro、rw、links、env、gitlab は和にする。[db] の settings_files は、そのプロファイルの WORKTREE に
+  だけ適用する。[db] のほかの値や、[gitlab] の host が、プロファイルどうしで食い違うと、エラー。
+  --profile NAME を指定すると、そのプロファイルだけを、すべての WORKTREE に使う。
+
+GitLab（プロファイルに [gitlab] があるとき）:
+  - glab と git の HTTPS が、プロキシ経由で使える。トークンは、~/.config/sbx/gitlab_token（権限 600。専用のトークン）を優先し、
+    なければ、ホストの環境変数 GITLAB_TOKEN。bwrap の引数には載せず、一時ファイル経由で、環境変数にして渡す。
+  - 専用のトークンは、必要な範囲（api）だけで、有効期限を短くして、GitLab の画面から作るのが望ましい。
+
+DB（プロファイルに [db] があるとき）:
+  - ホストの PostgreSQL と Redis に、中継経由で接続する（127.0.0.1 のポートはそのまま。設定を変えずに使える）。
+  - PostgreSQL は、専用ロール（~/.config/sbx/db.toml。ansible の sandbox_db ロールが作る）だけがログインできる。
+    リポジトリの設定ファイルにある、ホストのスーパーユーザーの資格情報では、接続できない。
+    接続できる DB も、スロットの DB（<database_prefix>91〜99）と postgres だけ（ホストの開発用 DB などには、届かない）。
+  - settings_files の db.user と db.password は、専用ロールのものに差し替えて見せる（ホストのファイルは変更しない）。
+  - pspe が使えるようになる。スロットは、サンドボックス専用の 91〜99（ホストの 2〜8 とは別の slotlock の SQLite）。
+
+許可リスト:
+  既定は ~/.config/sbx/allowlist.txt（環境変数 SBX_ALLOWLIST で変更）。モードは既定が enforce（許可外は拒否）。
+  通信先を洗い出すときは --mode log（すべて通して記録）。記録は ~/.local/state/sbx/proxy.log（JSON Lines）。
+"""
+import argparse
+import contextlib
+import ctypes
+import glob
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SANDBOX_DIR = REPO / "sandbox"
+INNER_DIR = "/run/sbx"          # サンドボックス内の固定パス（ホストのパスに依存しない）
+PROXY_PORT = 18080
+PROXY_URL = f"http://127.0.0.1:{PROXY_PORT}"
+HOME_TOOL_DIRS = (".local/bin", ".pixi", ".rbenv")
+BASE_PASS_ENV = ("LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "TERM", "COLORTERM", "TZ",
+                 "USER", "LOGNAME")
+SANDBOX_SHELL = "/bin/bash"
+TMUX_SOCKET = f"{INNER_DIR}/tmux/sock"   # サンドボックス内の tmux のソケット（ホスト側では、run ディレクトリの tmux/ の下）
+TMUX_SESSION = "sbx"
+TMUX_CONF = f"{INNER_DIR}/tmux.conf"     # sandbox/tmux.conf を、読み取り専用で見せる
+# 設定ファイルの [mounts] ro に書いても、見せないもの（ホームからの相対パス）。中にこれらを含むディレクトリも、見せない。
+DENIED_HOME_PATHS = (".ssh", ".aws", ".gnupg", ".netrc", ".git-credentials", ".docker", ".kube", ".config/gh",
+                     ".config/glab-cli", ".zprofile.local", ".zsh_history", ".bash_history", ".kiro", ".local/share/kiro-cli",
+                     ".local/share/sbx", ".config/sbx", "git/dotfiles-private")
+# 見せてはいけないものの中でも、例外として、設定ファイルで見せてよいもの（ホームからの相対パス）
+DENIED_EXCEPTIONS = (".kiro/outputs",)
+ENV_NAME_RE = r"[A-Za-z_][A-Za-z0-9_]*"
+DEFAULT_LINK_EXCLUDE = ("production", "staging")   # 常に有効。プロファイルは追加だけできる
+LINK_SCAN_MAX_DEPTH = 6
+LINK_SCAN_SKIP_DIRS = {".git", "vendor", "node_modules", "tmp", "log", "coverage"}
+
+DEFAULT_SLOT_MIN = 91               # サンドボックス専用のスロット（ホストの pspe は 2〜8）
+DEFAULT_SLOT_MAX = 99
+DEFAULT_PG_PORT = 5432
+DEFAULT_REDIS_PORT = 6379
+DEFAULT_DB_PREFIX = "test_db"   # スロットの DB 名は、この後ろに番号を付けたもの（test_db91 など）。プロファイルの database_prefix で変える
+INNER_BIN_DIR = f"{INNER_DIR}/bin"
+KIRO_DATA_DIR = ".local/share/kiro-cli"   # 認証（data.sqlite3）と、実行に使うファイル
+# Kiro の実行ファイル類。書き込み可にすると、ホストで次に Kiro を起動したときに、書き換えられたものが動くので、読み取り専用で重ねる。
+KIRO_EXECUTABLES = ("bun", "bun.sha256", "node", "node.sha256", "tui.js", "tui.js.sha256", "kas", "run")
+# bun は、起動のたびに bunfig.toml に書き込む。一方で、bun は、この設定（preload など）を読み込むため、ホストのファイルを
+# 書き込み可にすると、ホストで次に Kiro を起動したときに、サンドボックス内で仕込まれたコードが動く。
+# そこで、サンドボックスには、起動のたびに作る複製を、書き込み可で重ねる（ホストのファイルは、変更されない）。
+KIRO_SCRATCH_FILES = ("bunfig.toml",)
+# サンドボックス専用に永続化する、Kiro の状態（ホストの会話の履歴とは、分ける）。
+KIRO_STATE_DIRS = ("sessions", "session-index", "logs", "checkpoints")   # outputs は、設定ファイルの [mounts] rw で共有する
+KIRO_RO_ITEMS = ("agents/sandbox.json", "steering", "skills")   # ~/.kiro から、読み取り専用で見せるもの（リンクは、実体を見せる）
+KIRO_COMMAND = ["kiro-cli", "chat", "--agent", "sandbox"]
+EXPOSED_REPO_BINS = ("pspe",)       # DB を使うプロファイルで、サンドボックス内の PATH に出す、dotfiles の bin のコマンド
+
+# サンドボックス内の起動ラッパー: 引数は N、中継スクリプト、中継の指定 N 個、コマンド。
+# 中継を裏で起動し、すべてのポートが開くのを待ってから、コマンドに置き換わる。
+INNER_WRAPPER = (
+    'n=$1; relay=$2; shift 2; specs=("${@:1:$n}"); shift "$n"; '
+    'python3 "$relay" "${specs[@]}" & '
+    'for s in "${specs[@]}"; do p=${s%%=*}; '
+    'for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/$p) 2>/dev/null && break; sleep 0.1; done; done; '
+    'for f in ' + INNER_DIR + '/sock/secrets/*; do [ -f "$f" ] && export "${f##*/}=$(cat "$f")"; done; '
+    'exec "$@"'
+)
+
+
+class SbxError(Exception):
+    pass
+
+
+# ---- パスの検証（副作用なし） ----
+
+def _is_under(path, parent):
+    path, parent = Path(path), Path(parent)
+    return path == parent or parent in path.parents
+
+
+def validate_dirs(paths, home):
+    """存在するディレクトリの絶対パス（実体）にする。/ と、ホストのホームかその親は拒否する。"""
+    home = Path(home).resolve()
+    result = []
+    for p in paths:
+        path = Path(p).expanduser()
+        if not path.is_dir():
+            raise SbxError(f"ディレクトリが存在しません: {p}")
+        path = path.resolve()
+        if path == Path("/") or path == home or path in home.parents:
+            raise SbxError(f"広すぎるパスは指定できません（ホームかその親）: {path}")
+        if path not in result:
+            result.append(path)
+    return result
+
+
+def validate_worktrees(paths, home):
+    if not paths:
+        raise SbxError("作業ディレクトリ（WORKTREE）を1つ以上指定してください")
+    return validate_dirs(paths, home)
+
+
+def expand_dirs(items):
+    """~ と glob を展開し、存在するディレクトリだけを返す。見つからないものは警告。"""
+    found, warnings = [], []
+    for item in items:
+        pattern = os.path.expanduser(item)
+        matches = [m for m in sorted(glob.glob(pattern)) if os.path.isdir(m)]
+        if not matches:
+            warnings.append(f"見つからないため無視します: {item}")
+        found += matches
+    return found, warnings
+
+
+# ---- プロファイル ----
+
+@dataclass
+class DbConfig:
+    """テスト用の DB を、サンドボックス専用のロールとスロットで使うための設定。"""
+    settings_files: list = field(default_factory=list)   # 資格情報を差し替える設定ファイル（worktree からの相対パス）
+    slot_min: int = DEFAULT_SLOT_MIN
+    slot_max: int = DEFAULT_SLOT_MAX
+    pg_port: int = DEFAULT_PG_PORT
+    redis_port: int = DEFAULT_REDIS_PORT
+    database_prefix: str = DEFAULT_DB_PREFIX
+
+
+def allowed_databases(db):
+    """サンドボックスから接続できる DB。スロットの DB と、DB の作成・削除に使う postgres。"""
+    return [*(f"{db.database_prefix}{n}" for n in range(db.slot_min, db.slot_max + 1)), "postgres"]
+
+
+@dataclass
+class GitlabConfig:
+    """glab と git（HTTPS）を、サンドボックスの中で使うための設定。"""
+    host: str
+    token_env: str = "GITLAB_TOKEN"      # 専用のトークンファイルがないときに、ホストの環境変数から取る
+
+
+@dataclass
+class Profile:
+    ro: list = field(default_factory=list)
+    rw: list = field(default_factory=list)
+    link_exclude: list = field(default_factory=list)
+    pass_env: list = field(default_factory=list)
+    secret_env: list = field(default_factory=list)
+    db: DbConfig = None
+    gitlab: GitlabConfig = None
+
+
+def _str_list(table, key, source):
+    value = table.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise SbxError(f"{source}: {key} は文字列のリストにしてください")
+    return value
+
+
+def _int(table, key, default, source):
+    value = table.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or not (0 < value < 65536):
+        raise SbxError(f"{source}: {key} は 1〜65535 の整数にしてください")
+    return value
+
+
+def parse_db(table, source):
+    files = _str_list(table, "settings_files", source)
+    if not files:
+        raise SbxError(f"{source}: [db] には settings_files（資格情報を差し替える設定ファイル）が必要です")
+    for f in files:
+        if Path(f).is_absolute() or ".." in Path(f).parts:
+            raise SbxError(f"{source}: settings_files は worktree からの相対パスにしてください: {f}")
+    prefix = table.get("database_prefix", DEFAULT_DB_PREFIX)
+    if not isinstance(prefix, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", prefix):
+        raise SbxError(f"{source}: database_prefix は英数字とアンダースコアの文字列にしてください")
+    db = DbConfig(settings_files=files, database_prefix=prefix,
+                  slot_min=_int(table, "slot_min", DEFAULT_SLOT_MIN, source),
+                  slot_max=_int(table, "slot_max", DEFAULT_SLOT_MAX, source),
+                  pg_port=_int(table, "pg_port", DEFAULT_PG_PORT, source),
+                  redis_port=_int(table, "redis_port", DEFAULT_REDIS_PORT, source))
+    if db.slot_min > db.slot_max:
+        raise SbxError(f"{source}: slot_min は slot_max 以下にしてください")
+    return db
+
+
+def parse_gitlab(table, source):
+    host, token_env = table.get("host"), table.get("token_env", "GITLAB_TOKEN")
+    if not isinstance(host, str) or not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", host):
+        raise SbxError(f"{source}: [gitlab] の host は、ホスト名（gitlab.example.com など）にしてください")
+    if not isinstance(token_env, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token_env):
+        raise SbxError(f"{source}: [gitlab] の token_env は、環境変数の名前にしてください")
+    return GitlabConfig(host=host, token_env=token_env)
+
+
+def _env_names(table, key, source):
+    names = _str_list(table, key, source)
+    for name in names:
+        if not re.fullmatch(ENV_NAME_RE, name):
+            raise SbxError(f"{source}: [env] {key} の {name!r} は、環境変数の名前ではありません")
+    return names
+
+
+def parse_profile(data, source="profile"):
+    for name in ("mounts", "links", "env", "db", "gitlab"):
+        if not isinstance(data.get(name, {}), dict):
+            raise SbxError(f"{source}: [{name}] はテーブルにしてください")
+    mounts, links, env = data.get("mounts", {}), data.get("links", {}), data.get("env", {})
+    return Profile(ro=_str_list(mounts, "ro", source), rw=_str_list(mounts, "rw", source),
+                   link_exclude=_str_list(links, "exclude", source), pass_env=_env_names(env, "pass", source),
+                   secret_env=_env_names(env, "secrets", source),
+                   db=parse_db(data["db"], source) if "db" in data else None,
+                   gitlab=parse_gitlab(data["gitlab"], source) if "gitlab" in data else None)
+
+
+@dataclass
+class Config:
+    """全体の設定ファイル（config.toml）。"""
+    pass_env: list = field(default_factory=list)
+    secret_env: list = field(default_factory=list)
+    ro: list = field(default_factory=list)
+    rw: list = field(default_factory=list)
+    state: list = field(default_factory=list)
+    shell: str = None
+
+
+def config_path():
+    return Path(os.environ.get("SBX_CONFIG") or Path.home() / ".config/sbx/config.toml")
+
+
+def parse_config(data, source="config"):
+    for name in ("env", "mounts", "shell"):
+        if not isinstance(data.get(name, {}), dict):
+            raise SbxError(f"{source}: [{name}] はテーブルにしてください")
+    unknown = set(data) - {"env", "mounts", "shell"}
+    if unknown:
+        raise SbxError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
+    env, mounts, shell = data.get("env", {}), data.get("mounts", {}), data.get("shell", {})
+    path = shell.get("path")
+    if path is not None and (not isinstance(path, str) or not path.startswith("/")):
+        raise SbxError(f"{source}: [shell] path は、絶対パスの文字列にしてください")
+    return Config(pass_env=_env_names(env, "pass", source), secret_env=_env_names(env, "secrets", source),
+                  ro=_str_list(mounts, "ro", source), rw=_str_list(mounts, "rw", source),
+                  state=_str_list(mounts, "state", source), shell=path)
+
+
+def load_config(path=None):
+    """全体の設定ファイル。なければ、空の設定。書式が不正なら SbxError。"""
+    path = Path(path or config_path())
+    if not path.is_file():
+        return Config()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise SbxError(f"{path}: TOML の書式が不正です: {e}")
+    return parse_config(data, str(path))
+
+
+def denied_reason(path, home):
+    """path（と、その実体）が、見せてはいけないものか、それを含むなら、その理由。問題なければ None。"""
+    home = Path(home).resolve()
+    candidates = {Path(os.path.abspath(path)), Path(os.path.realpath(path))}
+    exceptions = [home / rel for rel in DENIED_EXCEPTIONS]
+    for rel in DENIED_HOME_PATHS:
+        denied = (home / rel).resolve() if (home / rel).exists() else home / rel
+        for c in candidates:
+            if _is_under(c, denied) and any(_is_under(c, e) and _is_under(e, denied) for e in exceptions):
+                continue                         # 例外（~/.kiro/outputs など）の中は、許す
+            if _is_under(c, denied) or _is_under(denied, c):
+                return f"~/{rel} に当たるため、見せられません"
+    for c in candidates:
+        if c == home or c in home.parents:
+            return "ホーム全体か、その親は、見せられません"
+    return None
+
+
+def plan_home_mounts(entries, home, label="ro"):
+    """[mounts] ro（または rw）の各項目を、(実体, サンドボックス内のパス) の組にする。戻り値: (組のリスト, 警告のリスト)。"""
+    pairs, warnings = [], []
+    for entry in entries:
+        pattern = os.path.expanduser(entry)
+        matches = sorted(glob.glob(pattern)) if any(ch in pattern for ch in "*?[") else [pattern]
+        if not any(os.path.lexists(m) for m in matches):
+            warnings.append(f"見つからないため無視します: {entry}")
+            continue
+        for m in matches:
+            reason = denied_reason(m, home)
+            if reason:
+                raise SbxError(f"[mounts] {label} の {entry}（{m}）: {reason}")
+            real = Path(os.path.realpath(m))
+            if not real.exists():
+                warnings.append(f"リンク先がないため無視します: {m}")
+                continue
+            pair = (real, Path(os.path.abspath(m)))
+            if pair not in pairs:
+                pairs.append(pair)
+    return pairs, warnings
+
+
+def state_root():
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "sbx" / "state"
+
+
+def plan_state_mounts(entries, home, root=None):
+    """[mounts] state の各項目を、(サンドボックス専用の実体, サンドボックス内のパス, ディレクトリか) にする。"""
+    home, root = Path(home).resolve(), Path(root or state_root())
+    out = []
+    for entry in entries:
+        is_dir = entry.endswith("/")
+        path = Path(os.path.abspath(os.path.expanduser(entry.rstrip("/"))))
+        if not _is_under(path, home) or path == home:
+            raise SbxError(f"[mounts] state の {entry}: ホームの中のパスにしてください")
+        out.append((root / path.relative_to(home), path, is_dir))
+    return out
+
+
+def profile_dir():
+    return Path(os.environ.get("SBX_PROFILE_DIR", Path.home() / ".config/sbx/profiles"))
+
+
+def detect_profile_name(worktree):
+    """'app__feature_x' → 'app'"""
+    return Path(worktree).name.split("__")[0]
+
+
+def resolve_profiles(worktrees, explicit, directory):
+    """適用するプロファイルの一覧: [(名前, 対象の worktree か None, Profile)]。
+
+    explicit（--profile）があれば、それだけを、すべての worktree に（対象は None）。なければ、worktree ごとに、名前から探す
+    （見つからない worktree には、何も適用しない。同じ名前は1回だけ読む）。
+    """
+    if explicit:
+        profile = load_profile(explicit, directory)
+        if profile is None:
+            raise SbxError(f"プロファイルが見つかりません: {Path(directory) / (explicit + '.toml')}")
+        return [(explicit, None, profile)]
+    out, cache = [], {}
+    for wt in worktrees:
+        path = Path(wt).expanduser()
+        if not path.is_dir():
+            continue                         # 存在しない worktree は、あとの検証でエラーになる
+        path = path.resolve()
+        name = detect_profile_name(path)
+        if name not in cache:
+            cache[name] = load_profile(name, directory)
+        if cache[name] is not None:
+            out.append((name, path, cache[name]))
+    return out
+
+
+def merge_profiles(profiles):
+    """プロファイルを合わせる。ro、rw、links、env は和。gitlab と db は、食い違えばエラー（db の settings_files は和）。"""
+    merged = Profile()
+    for p in profiles:
+        for attr in ("ro", "rw", "link_exclude", "pass_env", "secret_env"):
+            getattr(merged, attr).extend(v for v in getattr(p, attr) if v not in getattr(merged, attr))
+        if p.gitlab:
+            if merged.gitlab and merged.gitlab != p.gitlab:
+                raise SbxError(f"プロファイルどうしで、[gitlab] が食い違います: {merged.gitlab.host} と {p.gitlab.host}")
+            merged.gitlab = p.gitlab
+        if p.db:
+            if merged.db is None:
+                merged.db = DbConfig(**{**p.db.__dict__, "settings_files": list(p.db.settings_files)})
+            else:
+                a = {k: v for k, v in merged.db.__dict__.items() if k != "settings_files"}
+                b = {k: v for k, v in p.db.__dict__.items() if k != "settings_files"}
+                if a != b:
+                    raise SbxError("プロファイルどうしで、[db] の設定（スロット・ポート・DB 名）が食い違います")
+                merged.db.settings_files += [f for f in p.db.settings_files if f not in merged.db.settings_files]
+    return merged
+
+
+def load_profile(name, directory):
+    """なければ None。書式が不正なら SbxError。"""
+    path = Path(directory) / f"{name}.toml"
+    if not path.is_file():
+        return None
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise SbxError(f"{path}: TOML の書式が不正です: {e}")
+    return parse_profile(data, str(path))
+
+
+# ---- マウントの計画（副作用なし。単体テストの対象） ----
+
+@dataclass
+class MountPlan:
+    cwd: Path = None
+    ro: list = field(default_factory=list)              # 読み取り専用で見せるディレクトリ
+    rw: list = field(default_factory=list)              # 書き込み可（worktree、.git 本体）
+    ro_overlays: list = field(default_factory=list)     # rw の上に重ねる読み取り専用（hooks、config、.git ポインタ）
+    empty_dir_overlays: list = field(default_factory=list)   # 存在しない hooks を、空ディレクトリで塞ぐ
+    null_overlays: list = field(default_factory=list)   # 存在しない config.worktree を、空ファイルで塞ぐ
+    links: list = field(default_factory=list)           # リンク先のファイル（読み取り専用）
+    file_overrides: list = field(default_factory=list)  # (生成したファイル, 重ねる先)。リンク先などの上に、読み取り専用で重ねる
+    extra_ro_files: list = field(default_factory=list)  # (ホストのファイル, サンドボックス内のパス)。pspe などの公開
+    rw_pairs: list = field(default_factory=list)        # (ホストのディレクトリ, サンドボックス内のパス)。書き込み可
+    ensure_dirs: list = field(default_factory=list)     # 起動時に作っておくディレクトリ
+    scratch_files: list = field(default_factory=list)   # 起動のたびに複製を作り、書き込み可で重ねるファイル（ホストのファイルは、変更されない）
+    state_mounts: list = field(default_factory=list)    # (サンドボックス専用の実体, サンドボックス内のパス, ディレクトリか)
+    shared_rw: list = field(default_factory=list)       # (ホストの実体, サンドボックス内のパス)。ホストのものを、書き込み可で共有
+    secret_env: list = field(default_factory=list)      # 一時ファイル経由で渡す環境変数の名前
+    profiles: list = field(default_factory=list)        # 適用したプロファイル: [(名前, 対象の worktree か None)]
+    worktrees: list = field(default_factory=list)       # 書き込み可の worktree（渡したものと、プロファイルの rw。.git などは含まない）
+    shell: str = None
+    kiro: bool = False
+    relay_specs: list = field(default_factory=list)     # サンドボックス内の中継の指定（空なら、プロキシだけ）
+    db: DbConfig = None
+    gitlab: GitlabConfig = None
+    db_targets: list = field(default_factory=list)      # 資格情報を差し替える設定ファイルの実体
+    excluded_links: list = field(default_factory=list)
+    skipped_links: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+
+
+def _git_dirs(worktree):
+    """(.git のポインタファイルか None, この worktree の gitdir か None, 共通の .git 本体か None)"""
+    dotgit = Path(worktree) / ".git"
+    if dotgit.is_dir():
+        return None, None, dotgit
+    if not dotgit.is_file():
+        return None, None, None
+    first = dotgit.read_text(encoding="utf-8", errors="replace").strip().splitlines()[:1]
+    if not first or not first[0].startswith("gitdir:"):
+        return None, None, None
+    gitdir = Path(first[0][len("gitdir:"):].strip())
+    gitdir = (gitdir if gitdir.is_absolute() else Path(worktree) / gitdir).resolve()
+    common = gitdir
+    commondir = gitdir / "commondir"
+    if commondir.is_file():
+        common = (gitdir / commondir.read_text(encoding="utf-8").strip()).resolve()
+    return dotgit, gitdir, common
+
+
+def git_protection(worktree):
+    """worktree の git に必要なマウントを返す。
+
+    戻り値: (rw にする .git 本体など, 読み取り専用で重ねるもの, 空ディレクトリで塞ぐもの, 空ファイルで塞ぐもの)
+    """
+    pointer, gitdir, common = _git_dirs(worktree)
+    rw, ro, empty_dirs, nulls = [], [], [], []
+    if common is None or not common.is_dir():
+        return rw, ro, empty_dirs, nulls
+    if pointer is not None:
+        ro.append(pointer)
+        rw.append(common)
+        if gitdir is not None and not _is_under(gitdir, common):
+            rw.append(gitdir)
+    config = common / "config"
+    if config.is_file():
+        ro.append(config)
+    worktree_config_enabled = config.is_file() and "worktreeconfig" in config.read_text(
+        encoding="utf-8", errors="replace").lower()
+    hooks = common / "hooks"
+    (ro if hooks.is_dir() else empty_dirs).append(hooks)
+    # 共通の config.worktree と、各 worktree の config.worktree（有効なときだけ作られうるので、無ければ空ファイルで塞ぐ）
+    candidates = [common / "config.worktree"]
+    wt_root = common / "worktrees"
+    if wt_root.is_dir():
+        candidates += [d / "config.worktree" for d in sorted(wt_root.iterdir()) if d.is_dir()]
+    if gitdir is not None and _is_under(gitdir, common):
+        candidates.append(gitdir / "config.worktree")
+    for c in dict.fromkeys(candidates):
+        if c.is_file():
+            ro.append(c)
+        elif worktree_config_enabled and c.parent.is_dir():
+            nulls.append(c)
+    # サブモジュールの hooks と config
+    modules = common / "modules"
+    if modules.is_dir():
+        for root, dirs, files in os.walk(modules):
+            if len(Path(root).relative_to(modules).parts) > 8:
+                dirs[:] = []
+            if "hooks" in dirs:
+                ro.append(Path(root) / "hooks")
+            for name in ("config", "config.worktree"):
+                if name in files:
+                    ro.append(Path(root) / name)
+    return rw, ro, empty_dirs, nulls
+
+
+def scan_links(worktree, exclude, mounted):
+    """worktree 内のシンボリックリンクを調べ、見せるリンク先を返す。
+
+    戻り値: (見せるリンク先のリスト, 除外したリンク, 見せなかったリンクとその理由)
+    """
+    worktree = Path(worktree)
+    keywords = [k.lower() for k in exclude]
+    included, excluded, skipped = [], [], []
+    for root, dirs, files in os.walk(worktree):
+        depth = len(Path(root).relative_to(worktree).parts)
+        for name in sorted(dirs + files):
+            link = Path(root) / name
+            if not link.is_symlink():
+                continue
+            rel = link.relative_to(worktree)
+            target = Path(os.path.realpath(link))
+            if not target.exists():
+                skipped.append(f"{rel}: リンク先がありません")
+            elif _is_under(target, worktree):
+                skipped.append(f"{rel}: worktree 内へのリンク")
+            elif any(k in f"{rel} {target}".lower() for k in keywords):
+                excluded.append(str(rel))
+            elif target.is_dir():
+                skipped.append(f"{rel}: ディレクトリへのリンクは見せません")
+            elif any(_is_under(target, m) for m in mounted):
+                skipped.append(f"{rel}: すでに見えるパス")
+            elif target not in included:
+                included.append(target)
+        dirs[:] = [] if depth >= LINK_SCAN_MAX_DEPTH else [
+            d for d in dirs if d not in LINK_SCAN_SKIP_DIRS and not (Path(root) / d).is_symlink()]
+    return included, excluded, skipped
+
+
+def plan_mounts(rw_dirs, ro_dirs, tool_dirs, exclude):
+    """マウントの計画を作る。rw_dirs の先頭が作業ディレクトリ。"""
+    plan = MountPlan(cwd=rw_dirs[0], ro=list(ro_dirs), rw=list(rw_dirs))
+    mounted = [*map(Path, tool_dirs), *ro_dirs, *rw_dirs]
+    for wt in rw_dirs:
+        rw, ro, empty_dirs, nulls = git_protection(wt)
+        plan.rw += [p for p in rw if p not in plan.rw]
+        plan.ro_overlays += ro
+        plan.empty_dir_overlays += empty_dirs
+        plan.null_overlays += nulls
+    plan.ro_overlays = list(dict.fromkeys(plan.ro_overlays))
+    plan.empty_dir_overlays = list(dict.fromkeys(plan.empty_dir_overlays))
+    plan.null_overlays = list(dict.fromkeys(plan.null_overlays))
+    mounted += plan.rw
+    for wt in rw_dirs:
+        included, excluded, skipped = scan_links(wt, [*DEFAULT_LINK_EXCLUDE, *exclude], mounted)
+        plan.links += [t for t in included if t not in plan.links]
+        plan.excluded_links += [f"{wt.name}/{e}" for e in excluded]
+        plan.skipped_links += [f"{wt.name}/{s}" for s in skipped]
+    return plan
+
+
+# ---- DB（資格情報、設定ファイルの差し替え、スロット） ----
+
+def db_credentials_path():
+    return Path(os.environ.get("SBX_DB_CREDENTIALS") or Path.home() / ".config/sbx/db.toml")
+
+
+def load_db_credentials(path=None):
+    """専用ロールの (ユーザー名, パスワード)。権限が緩い、形式が不正なときは失敗する（値は表示しない）。"""
+    path = Path(path or db_credentials_path())
+    if not path.is_file():
+        raise SbxError(f"DB の資格情報がありません: {path}（ansible の sandbox_db ロールで作成してください）")
+    if stat.S_IMODE(path.stat().st_mode) & 0o077:
+        raise SbxError(f"{path} の権限が緩すぎます（600 にしてください）")
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise SbxError(f"{path}: TOML の書式が不正です（{e}）")
+    user, password = data.get("user"), data.get("password")
+    if not isinstance(user, str) or not isinstance(password, str) or not user or not password:
+        raise SbxError(f"{path}: user と password（文字列）が必要です")
+    return user, password
+
+
+def patch_settings_yaml(text, user, password):
+    """設定ファイルの db: ブロックの user と password を差し替える。
+
+    YAML のライブラリを使わず、行を直接書き換える（標準ライブラリだけにするため）。
+    トップレベルの db: の下に、同じ字下げで user / password がある形を想定し、そうでなければ失敗する。
+    値は JSON の文字列（YAML でも同じ意味）で書く。
+    """
+    lines = text.splitlines(keepends=True)
+    start = next((i for i, line in enumerate(lines) if re.match(r"^db:\s*(#.*)?$", line)), None)
+    if start is None:
+        raise SbxError("設定ファイルに、トップレベルの db: ブロックがありません")
+    end = start + 1
+    while end < len(lines) and (not lines[end].strip() or lines[end][0] in " \t#"):
+        end += 1
+    body = [i for i in range(start + 1, end) if lines[i].strip() and not lines[i].lstrip().startswith("#")]
+    if not body:
+        raise SbxError("設定ファイルの db: ブロックが空です")
+    indent = re.match(r"^(\s+)", lines[body[0]]).group(1)
+    values = {"user": user, "password": password}
+    seen = set()
+    for i in body:
+        m = re.match(rf"^{re.escape(indent)}(user|password):", lines[i])
+        if m:
+            eol = "\r\n" if lines[i].endswith("\r\n") else "\n"
+            lines[i] = f"{indent}{m.group(1)}: {json.dumps(values[m.group(1)])}{eol}"
+            seen.add(m.group(1))
+    missing = [k for k in ("user", "password") if k not in seen]
+    if missing:
+        last = body[-1]
+        if not lines[last].endswith("\n"):
+            lines[last] += "\n"
+        lines[last + 1:last + 1] = [f"{indent}{k}: {json.dumps(values[k])}\n" for k in missing]
+    return "".join(lines)
+
+
+def find_db_targets(rw_dirs, settings_files):
+    """資格情報を差し替える設定ファイルの実体（リンクならリンク先）。どの worktree にもなければ失敗する。"""
+    targets = []
+    for wt in rw_dirs:
+        for rel in settings_files:
+            path = Path(wt) / rel
+            if path.is_file():
+                real = Path(os.path.realpath(path))
+                if real not in targets:
+                    targets.append(real)
+    if not targets:
+        raise SbxError(f"[db] の settings_files が、どの worktree にも見つかりません: {', '.join(settings_files)}")
+    return targets
+
+
+def find_db_targets_per_worktree(pairs, rw_dirs, fallback_files):
+    """DB の設定ファイルの実体。pairs: [(worktree か None, settings_files)]。
+
+    worktree が None（--profile で、すべてに適用）のときは、渡した全 worktree で探す。1つも見つからなければ、エラー。
+    """
+    targets = []
+    for wt, files in pairs or [(None, fallback_files)]:
+        for d in ([wt] if wt is not None else rw_dirs):
+            for rel in files:
+                path = Path(d) / rel
+                if path.is_file():
+                    real = Path(os.path.realpath(path))
+                    if real not in targets:
+                        targets.append(real)
+    if not targets:
+        names = sorted({f for _, files in (pairs or [(None, fallback_files)]) for f in files})
+        raise SbxError(f"[db] の settings_files が、どの worktree にも見つかりません: {', '.join(names)}")
+    return targets
+
+
+def slot_dir():
+    """サンドボックス専用の slotlock の SQLite を置くディレクトリ（ホストの pspe のものとは別）。"""
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "sbx" / "slotlock"
+
+
+def slot_key(worktree):
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", "sbx-" + Path(worktree).name)
+
+
+def db_env(db, directory, key):
+    return {"SLOTLOCK_DB": str(Path(directory) / "slotlock.db"), "SLOTLOCK_KEY": key,
+            "PSPE_MIN_SLOT": str(db.slot_min), "PSPE_MAX_SLOTS": str(db.slot_max)}
+
+
+# ---- Kiro ----
+
+def kiro_state_root():
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "sbx" / "kiro"
+
+
+def plan_kiro(plan, home, state_root=None):
+    """サンドボックスの中で kiro-cli を使うためのマウントを、計画に足す。
+
+    - 認証（~/.local/share/kiro-cli）は、ホストのものを共有する（書き込み可。トークンの更新のため）。
+      ただし、実行ファイル類は、読み取り専用で重ねる。
+    - agent（sandbox.json）、steering、skills は、読み取り専用で見せる（リンクは、実体を見せる）。MCP の設定と hooks は渡さない。
+    - 会話の履歴などは、サンドボックス専用のディレクトリに残す（ホストの履歴は、見せない）。
+    """
+    home, state_root = Path(home), Path(state_root or kiro_state_root())
+    data = home / KIRO_DATA_DIR
+    if not data.is_dir():
+        raise SbxError(f"Kiro CLI のデータ（{data}）が見つかりません。ホストでログインしてください")
+    plan.kiro = True
+    plan.rw.append(data)
+    plan.ro_overlays += [data / name for name in KIRO_EXECUTABLES if (data / name).exists()]
+    plan.scratch_files += [data / name for name in KIRO_SCRATCH_FILES if (data / name).exists()]
+    for rel in KIRO_RO_ITEMS:
+        src = home / ".kiro" / rel
+        if src.exists():
+            plan.extra_ro_files.append((Path(os.path.realpath(src)), src))
+        else:
+            plan.warnings.append(f"~/.kiro/{rel} が見つかりません（sandbox エージェントのリンクは、ansible の dotfiles_private ロールで作ります）")
+    for name in KIRO_STATE_DIRS:
+        plan.rw_pairs.append((state_root / name, home / ".kiro" / name))
+        plan.ensure_dirs.append(state_root / name)
+    return plan
+
+
+# ---- GitLab（トークン） ----
+
+def gitlab_token_path():
+    return Path(os.environ.get("SBX_GITLAB_TOKEN_FILE") or Path.home() / ".config/sbx/gitlab_token")
+
+
+def load_gitlab_token(gitlab, environ, path=None):
+    """(トークン, 出どころの説明)。なければ (None, 理由)。値は表示しない。
+
+    専用のトークンファイル（権限 600）を優先する。なければ、ホストの環境変数（既定は GITLAB_TOKEN）。
+    サンドボックスには、必要な範囲（api）だけで、有効期限が短い、専用のトークンを渡すのが望ましい。
+    """
+    path = Path(path or gitlab_token_path())
+    if path.is_file():
+        if stat.S_ISREG(path.stat().st_mode) and stat.S_IMODE(path.stat().st_mode) & 0o077:
+            raise SbxError(f"{path} の権限が緩すぎます（600 にしてください）")
+        token = path.read_text(encoding="utf-8").strip()
+        if not token:
+            raise SbxError(f"{path} が空です")
+        return token, f"専用のトークンファイル {path}"
+    token = environ.get(gitlab.token_env, "").strip()
+    if token:
+        return token, f"ホストの環境変数 {gitlab.token_env}（専用のトークンファイルがないため）"
+    return None, f"トークンがありません（{path} か、環境変数 {gitlab.token_env}）"
+
+
+def gitlab_env(gitlab):
+    return {"GITLAB_HOST": gitlab.host, "GLAB_NO_PROMPT": "1", "GLAB_CHECK_UPDATE": "false"}
+
+
+# ---- bwrap の引数・環境変数 ----
+
+def sandbox_env(environ, home, tool_dirs, pass_env=(), extra=None, path_prefix=()):
+    """サンドボックスに渡す環境変数。許可したものと、固定の値だけ。"""
+    env = {k: environ[k] for k in (*BASE_PASS_ENV, *pass_env) if k in environ}
+    shims = [str(Path(home) / ".rbenv/shims")] if str(Path(home) / ".rbenv") in tool_dirs else []
+    bins = [str(Path(home) / ".pixi/bin")] if str(Path(home) / ".pixi") in tool_dirs else []
+    local = [str(Path(home) / ".local/bin")] if str(Path(home) / ".local/bin") in tool_dirs else []
+    env["PATH"] = ":".join([*path_prefix, *shims, *bins, *local, "/usr/local/bin", "/usr/bin", "/bin"])
+    env["HOME"] = str(home)
+    env["SHELL"] = SANDBOX_SHELL
+    for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+        env[k] = PROXY_URL
+    env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1,localhost"
+    env["GIT_CONFIG_GLOBAL"] = f"{INNER_DIR}/sock/gitconfig"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env.update(extra or {})
+    return env
+
+
+def existing_tool_dirs(home):
+    return [str(Path(home) / d) for d in HOME_TOOL_DIRS if (Path(home) / d).is_dir()]
+
+
+def needs_new_session(path="/proc/sys/dev/tty/legacy_tiocsti"):
+    """bwrap の --new-session（端末からの切り離し）が要るか。
+
+    --new-session は、サンドボックスの中から、外側の端末の入力に文字を押し込む攻撃（TIOCSTI）を防ぐためのもの。
+    ただし、付けると、中のプログラム（tmux、Kiro の画面）が、端末の大きさの変更（SIGWINCH）を受け取れず、herdr でペインを
+    分割したときなどに、画面が描き直されない。カーネルで TIOCSTI が無効（dev.tty.legacy_tiocsti = 0）なら、その攻撃は
+    成立しないので、付けない。設定が読めない（古いカーネル）ときは、安全側に倒して付ける。
+    """
+    try:
+        return Path(path).read_text().strip() != "0"
+    except OSError:
+        return True
+
+
+def bwrap_args(worktrees, run_dir, command, home, tool_dirs, env, relay_py=None, plan=None, new_session=None):
+    relay_py = relay_py or str(SANDBOX_DIR / "relay.py")
+    plan = plan or MountPlan(cwd=Path(worktrees[0]), rw=[Path(w) for w in worktrees])
+    a = ["bwrap",
+         "--ro-bind", "/", "/",
+         "--dev", "/dev", "--proc", "/proc",
+         "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/mnt",
+         "--tmpfs", str(home)]
+    for d in tool_dirs:
+        a += ["--ro-bind", d, d]
+    a += ["--ro-bind", relay_py, f"{INNER_DIR}/relay.py",
+          "--ro-bind", str(run_dir), f"{INNER_DIR}/sock"]
+    for p in plan.ro:                     # 読み取り専用の参照 → 書き込み可 → 重ね掛け の順（後のものが上に載る）
+        a += ["--ro-bind", str(p), str(p)]
+    for p in plan.rw:
+        a += ["--bind", str(p), str(p)]
+    for src, dest in plan.rw_pairs:
+        a += ["--bind", str(src), str(dest)]
+    for p in plan.ro_overlays:
+        a += ["--ro-bind", str(p), str(p)]
+    for p in plan.empty_dir_overlays:
+        a += ["--ro-bind", str(Path(run_dir) / "empty"), str(p)]
+    for p in plan.null_overlays:
+        a += ["--ro-bind", "/dev/null", str(p)]
+    for p in plan.links:
+        a += ["--ro-bind", str(p), str(p)]
+    for src, dest in plan.file_overrides:      # リンク先の上に、差し替えたファイルを重ねる（最後に重ねる）
+        a += ["--ro-bind", str(src), str(dest)]
+    for src, dest in plan.extra_ro_files:
+        a += ["--ro-bind", str(src), str(dest)]
+    for src, dest, _ in plan.state_mounts:
+        a += ["--bind", str(src), str(dest)]
+    for src, dest in plan.shared_rw:
+        a += ["--bind", str(src), str(dest)]
+    a += ["--unshare-net", "--unshare-pid", "--die-with-parent", "--clearenv"]
+    if needs_new_session() if new_session is None else new_session:
+        a.append("--new-session")
+    for k, v in env.items():
+        a += ["--setenv", k, v]
+    inner_python = "/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable
+    specs = plan.relay_specs or [f"{PROXY_PORT}={INNER_DIR}/sock/proxy.sock"]
+    a += ["--chdir", str(plan.cwd), "--",
+          "bash", "-c", INNER_WRAPPER.replace("python3", inner_python, 1), "bash",
+          str(len(specs)), f"{INNER_DIR}/relay.py", *specs, *command]
+    return a
+
+
+# ---- worktree の選択（-f） ----
+
+def list_candidates(roots_value, home):
+    """REPOS（: 区切り）の各ディレクトリの直下にある、隠しでないディレクトリ。並びは、REPOS の順、その中は名前順。"""
+    if not roots_value:
+        raise SbxError("環境変数 REPOS がありません（: 区切りで、候補のディレクトリの親を指定します。例: ~/workspace:~/git）")
+    out = []
+    for root in roots_value.split(":"):
+        root = Path(os.path.expanduser(root)) if root else None
+        if not root or not root.is_dir():
+            continue
+        for d in sorted(root.iterdir()):
+            if d.is_dir() and not d.name.startswith(".") and d.resolve() not in out:
+                out.append(d.resolve())
+    return out
+
+
+def order_selection(selected, cwd):
+    """選んだものの並び: カレントディレクトリがあれば先頭（作業ディレクトリになる）、ほかは一覧の順。"""
+    selected = list(dict.fromkeys(selected))
+    if cwd in selected:
+        selected.remove(cwd)
+        selected.insert(0, cwd)
+    return selected
+
+
+def run_fzf(lines, preselect_first):
+    """fzf で複数選択させて、選んだ行を返す。取り消し（Esc など）なら None。"""
+    if not shutil.which("fzf"):
+        raise SbxError("fzf が見つかりません")
+    preview = "git -C {} branch --show-current 2>/dev/null; git -C {} status --short 2>/dev/null | head -20"
+    argv = ["fzf", "--multi", "--reverse", "--height=60%", "--prompt=worktree> ",
+            "--header=Tab で複数選択、Enter で決定（カレントディレクトリは選択済み）",
+            "--preview", preview, "--preview-window=right,40%"]
+    if preselect_first:
+        argv += ["--bind", "load:toggle"]
+    r = subprocess.run(argv, input="\n".join(lines) + "\n", stdout=subprocess.PIPE, text=True)
+    if r.returncode != 0:
+        return None
+    return [line for line in r.stdout.splitlines() if line]
+
+
+def pick_worktrees(cwd, environ, home, fzf=run_fzf):
+    """-f: REPOS の直下のディレクトリから選ぶ。カレントディレクトリは、先頭に、選択済みで出す。"""
+    cwd = Path(cwd).resolve()
+    candidates = list_candidates(environ.get("REPOS"), home)
+    show_cwd = cwd != Path(home).resolve() and cwd != Path("/")
+    lines = ([str(cwd)] if show_cwd else []) + [str(c) for c in candidates if c != cwd]
+    if not lines:
+        raise SbxError("選べるディレクトリがありません（REPOS の直下に、ディレクトリがない）")
+    chosen = fzf(lines, show_cwd)
+    if not chosen:
+        raise SbxError("選択を取り消しました")
+    return [str(p) for p in order_selection([Path(c) for c in chosen], cwd)]
+
+
+def workspaces_env(plan):
+    """環境変数 SBX_WORKSPACES の値: 書き込み可の worktree を、: で区切ったもの（最初のものが作業ディレクトリ）。"""
+    return ":".join(str(p) for p in (plan.worktrees or plan.rw[:1]))
+
+
+def show_workspaces(environ):
+    """sbx show: サンドボックスの中で、書き込み可の worktree（SBX_WORKSPACES）を表示する。外では、その旨を返す。"""
+    value = environ.get("SBX_WORKSPACES")
+    if not value:
+        return 1, "sbx: サンドボックスの外です（SBX_WORKSPACES がありません）"
+    lines = ["書き込み可の worktree（SBX_WORKSPACES）:"]
+    for i, path in enumerate(value.split(":")):
+        lines.append(f"  {path}" + ("  ← 作業ディレクトリ" if i == 0 else ""))
+    return 0, "\n".join(lines)
+
+
+def kiro_tmux_command(kiro_args, kiro_available=True):
+    """利用者向けの起動: 1つ目のウィンドウで Kiro、2つ目でシェル。Kiro が使えなければ、シェルだけ。"""
+    return tmux_command([*KIRO_COMMAND, *kiro_args] if kiro_available else [])
+
+
+def tmux_command(command):
+    """サンドボックス内で実行する tmux のコマンド。command があれば、最初のウィンドウで実行し、2つ目にシェルを開く。"""
+    base = ["tmux", "-S", TMUX_SOCKET, "-f", TMUX_CONF]
+    if not command:
+        return [*base, "new-session", "-s", TMUX_SESSION, "-n", "shell"]
+    name = "kiro" if command[:len(KIRO_COMMAND)] == KIRO_COMMAND else (Path(command[0]).name[:20] or "main")
+    return [*base, "new-session", "-s", TMUX_SESSION, "-n", name, *command, ";", "new-window", "-d", "-n", "shell"]
+
+
+def exit_code(returncode):
+    """シグナルで終了したときは 128+シグナル番号（シェルの慣習）。"""
+    return 128 - returncode if returncode < 0 else returncode
+
+
+def split_command(argv, required=False):
+    """argv を、'--' の前後に分ける。'--' がなければ、コマンドは空。required なら、コマンドが必須。"""
+    if "--" not in argv:
+        if required:
+            raise SbxError("コマンドの前に '--' が必要です。例: WORKTREE -- COMMAND")
+        return list(argv), []
+    i = argv.index("--")
+    command = argv[i + 1:]
+    if required and not command:
+        raise SbxError("'--' の後ろにコマンドを指定してください")
+    return argv[:i], command
+
+
+# ---- git の設定 ----
+
+def _host_git_config(*args):
+    """ホストのグローバルな git 設定の値（include も辿る）。なければ None。"""
+    r = subprocess.run(["git", "config", "--global", "--includes", *args], capture_output=True, text=True)
+    return r.stdout.strip() or None
+
+
+def host_git_identity():
+    """ホストの git の user.name と user.email（なければ None）。"""
+    return _host_git_config("--get", "user.name"), _host_git_config("--get", "user.email")
+
+
+def read_global_excludes(configured, home, xdg_config_home=None):
+    """ホストのグローバルな ignore ファイルの内容（なければ空）。
+
+    サンドボックスのホームは空なので、これを渡さないと、普段は無視されるファイル
+    （.envrc や .kiro/ など）が未追跡として見え、`git add -A` でコミットされうる。
+    """
+    if configured:
+        path = Path(configured).expanduser()
+    else:
+        path = Path(xdg_config_home or Path(home) / ".config") / "git" / "ignore"
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def host_global_excludes(home):
+    configured = _host_git_config("--type=path", "--get", "core.excludesfile")
+    return read_global_excludes(configured, home, os.environ.get("XDG_CONFIG_HOME"))
+
+
+def _q(value):
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def render_gitconfig(name, email, excludes_path=None, gitlab_host=None):
+    lines = []
+    if name or email:
+        lines.append("[user]")
+        if name:
+            lines.append(f"\tname = {_q(name)}")
+        if email:
+            lines.append(f"\temail = {_q(email)}")
+    if excludes_path:
+        lines += ["[core]", f"\texcludesfile = {_q(excludes_path)}"]
+    if gitlab_host:
+        # HTTPS の認証は、環境変数 GITLAB_TOKEN（起動ラッパーが secrets/ から設定する）を、その場で返す
+        helper = '!f() { test "$1" = get && printf \'username=oauth2\\npassword=%s\\n\' "$GITLAB_TOKEN"; }; f'
+        lines += [f'[credential "https://{gitlab_host}"]', f"\thelper = {_q(helper)}"]
+    return "\n".join(lines) + "\n"
+
+
+# ---- 外側のプロセス ----
+
+def _die_with_parent():
+    try:
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+    except OSError:
+        pass
+
+
+STALE_GRACE_SECONDS = 10     # pid ファイルが書かれる前の、作りたてのディレクトリを、消さないための猶予
+
+
+def run_dir_base():
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    if base and os.path.isdir(base):
+        path = os.path.join(base, "sbx")
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        return path
+    return None
+
+
+def _pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def cleanup_stale_run_dirs(base, now=None):
+    """持ち主の sbx が、もういない run ディレクトリ（強制終了などで残ったもの。秘密を含む）を消す。消したパスを返す。"""
+    removed = []
+    if not base or not os.path.isdir(base):
+        return removed
+    now = now or time.time()
+    for name in sorted(os.listdir(base)):
+        path = os.path.join(base, name)
+        if not name.startswith("sbx-") or not os.path.isdir(path):
+            continue
+        try:
+            pid = int(Path(path, "pid").read_text().strip())
+            alive = _pid_alive(pid)
+        except (OSError, ValueError):
+            alive = (now - os.stat(path).st_mtime) < STALE_GRACE_SECONDS    # pid ファイルがない。作りたてなら、待つ
+        if not alive:
+            shutil.rmtree(path, ignore_errors=True)
+            removed.append(path)
+    return removed
+
+
+def make_run_dir():
+    base = run_dir_base()
+    cleanup_stale_run_dirs(base)
+    path = Path(tempfile.mkdtemp(prefix="sbx-", dir=base))
+    (path / "pid").write_text(str(os.getpid()), encoding="utf-8")
+    return path
+
+
+def _wait_for_socket(path, proc, timeout=10):
+    end = time.time() + timeout
+    while time.time() < end:
+        if proc.poll() is not None:
+            err = (proc.stderr.read() or b"").decode("utf-8", "replace").strip()
+            raise SbxError(f"プロキシが起動できませんでした: {err or proc.returncode}")
+        try:
+            if stat.S_ISSOCK(os.stat(path).st_mode):
+                return
+        except FileNotFoundError:
+            pass
+        time.sleep(0.05)
+    raise SbxError("プロキシのソケットが作られませんでした")
+
+
+@contextlib.contextmanager
+def outer_processes(run_dir, mode, allow, allow_ports, log_path, db=None, pg_user=None):
+    """プロキシ（と、DB を使うときは DB の中継）を起動し、終了時に必ず止める。"""
+    Path(log_path).parent.mkdir(parents=True, exist_ok=True)
+    run_dir = Path(run_dir)
+
+    def start(argv, sockets):
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, preexec_fn=_die_with_parent)
+        procs.append(proc)
+        for sock in sockets:
+            _wait_for_socket(sock, proc)
+
+    procs = []
+    try:
+        start([sys.executable, str(SANDBOX_DIR / "egress_proxy.py"),
+               "--listen", f"unix:{run_dir / 'proxy.sock'}", "--mode", mode, "--allow", str(allow),
+               "--allow-ports", allow_ports, "--log", str(log_path)], [run_dir / "proxy.sock"])
+        if db is not None:
+            databases = [arg for name in allowed_databases(db) for arg in ("--pg-database", name)]
+            start([sys.executable, str(SANDBOX_DIR / "relay_out.py"), "--pg-user", pg_user, *databases,
+                   f"pg:{run_dir / 'pg.sock'}=127.0.0.1:{db.pg_port}",
+                   f"{run_dir / 'redis.sock'}=127.0.0.1:{db.redis_port}"],
+                  [run_dir / "pg.sock", run_dir / "redis.sock"])
+        yield
+    finally:
+        for proc in procs:
+            if proc.poll() is None:
+                proc.terminate()
+        for proc in procs:
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            if proc.stderr:
+                proc.stderr.close()
+
+
+# ---- コマンド ----
+
+def build_parser(prog="sbx", description="bwrap のサンドボックスを作り、その中で tmux を開く"):
+    ap = argparse.ArgumentParser(prog=prog, description=description,
+                                 usage="%(prog)s [オプション] [-w WORKTREE...] [-- KIRO_ARGS...]")
+    ap.add_argument("worktrees", nargs="*", metavar="WORKTREE",
+                    help="-w のときだけ: 書き込み可で見せる作業ディレクトリ（最初のものが作業ディレクトリ）")
+    ap.add_argument("-w", "--worktrees", dest="explicit", action="store_true",
+                    help="worktree を引数で渡す（AI やスクリプト向け）。付けないと、fzf で選ぶ")
+    ap.add_argument("--profile", help="プロファイル名（省略時は最初の WORKTREE の名前から探す）")
+    ap.add_argument("--ro", action="append", default=[], metavar="PATH", help="読み取り専用で見せるディレクトリ（繰り返し可）")
+    ap.add_argument("--mode", choices=["log", "enforce"], default="enforce",
+                    help="外への通信: enforce は許可リスト外を拒否、log はすべて通して記録（洗い出し用）")
+    ap.add_argument("--allow", default=os.environ.get("SBX_ALLOWLIST", str(Path.home() / ".config/sbx/allowlist.txt")),
+                    help="許可リストのファイル")
+    ap.add_argument("--allow-ports", default="443", help="enforce で許可する宛先ポート（カンマ区切り）")
+    ap.add_argument("--log", default=str(Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "sbx/proxy.log"),
+                    help="通信の記録の出力先")
+    ap.add_argument("--pass-env", action="append", default=[], metavar="NAME", help="サンドボックスへ渡す環境変数（繰り返し可。値は ps で見える）")
+    ap.add_argument("--verbose", "-v", action="store_true", help="見せるものの一覧を標準エラーに出す")
+    ap.add_argument("--dry-run", action="store_true", help="実行するコマンドを表示するだけで、実行しない")
+    return ap
+
+
+def parse_args(argv, command_required=False, environ=None, cwd=None, fzf=None):
+    """引数を解析する。-w なら、引数の WORKTREE を使う。付けなければ、fzf で選ぶ（カレントディレクトリは選択済み）。"""
+    own, command = split_command(argv, required=command_required)
+    args = build_parser().parse_args(own)
+    args.command = command
+    if args.explicit:
+        if not args.worktrees:
+            raise SbxError("-w のときは、WORKTREE を1つ以上指定してください")
+        return args
+    if args.worktrees:
+        raise SbxError("WORKTREE を引数で渡すときは、-w を付けてください（付けないと、fzf で選びます）")
+    if fzf is None and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise SbxError("端末がないため、fzf で選べません。-w WORKTREE... で指定してください")
+    args.worktrees = pick_worktrees(cwd or Path.cwd(), os.environ if environ is None else environ, Path.home(),
+                                    **({"fzf": fzf} if fzf else {}))
+    return args
+
+
+# ---- herdr の状態表示 ----
+
+# Kiro の画面から状態を判定する規則（herdr の Kiro 用の検出ルール kiro.toml の、主なものと同じ）。
+KIRO_IDLE_RE = re.compile(r"(?i)^\s*[>›]\s*ask a question or describe a task(?:\s+(?:enter|↵))?\s*$")
+KIRO_APPROVAL_TITLE_RE = re.compile(r"(?i)\brequires\s+approval\b")
+KIRO_APPROVAL_OPTION_RE = re.compile(r"(?i)^\s*(?:[>❯]\s*)?(?:yes, single permission|trust, always allow in this session"
+                                     r"|no \(tab to edit\)|allow|always allow|deny|always deny)\s*$")
+KIRO_WORKING_WORDS = ("kiro is working", "type to steer", "ctrl+s to queue")
+STATE_ORDER = {"blocked": 3, "working": 2, "idle": 1}
+
+
+def detect_kiro_state(screen):
+    """1つのペインの画面から、Kiro の状態（idle / working / blocked）を判定する。Kiro の画面でなければ None。"""
+    lines = [line.rstrip() for line in (screen or "").splitlines() if line.strip()]
+    if any(KIRO_IDLE_RE.search(line) for line in lines[-4:]):
+        return "idle"
+    tail8 = lines[-8:]
+    joined8 = "\n".join(tail8).lower()
+    has_option = any(KIRO_APPROVAL_OPTION_RE.search(line) for line in tail8)
+    if has_option and (any(KIRO_APPROVAL_TITLE_RE.search(line) for line in tail8) or "esc to close" in joined8):
+        return "blocked"                     # ツールの承認（選択肢と、見出しか「esc to close」）
+    if "to navigate" in joined8 and ("to submit" in joined8 or "esc to cancel" in joined8):
+        return "blocked"                     # 質問のパネル（選択肢）
+    if any(word in "\n".join(lines[-4:]).lower() for word in KIRO_WORKING_WORDS):
+        return "working"
+    return None
+
+
+def combine_states(states):
+    """tmux の全ペインの状態をまとめる。承認待ちが1つでもあれば blocked、次に working、idle。Kiro がなければ None。"""
+    found = [st for st in states if st]
+    return max(found, key=STATE_ORDER.get) if found else None
+
+
+def herdr_try(*argv, timeout=5):
+    """herdr のコマンドを実行して、標準出力を返す。失敗（herdr がない、エラー）は、None（状態表示は、あれば便利な機能）。"""
+    try:
+        r = subprocess.run(["herdr", *argv], capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def tmux_screens(socket_path, timeout=3):
+    """サンドボックスの中の tmux の、全ペインの画面（見えている部分）。tmux に届かなければ、空。
+
+    ホスト側から、run ディレクトリの中の tmux のソケットに、接続して読む（tmux のサーバーは、サンドボックスの中で動いたまま）。
+    """
+    def run(*argv):
+        try:
+            r = subprocess.run(["tmux", "-S", str(socket_path), *argv], capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return r.stdout if r.returncode == 0 else None
+
+    panes = run("list-panes", "-a", "-F", "#{pane_id}")
+    if not panes:
+        return []
+    return [run("capture-pane", "-p", "-t", pane) or "" for pane in panes.split()]
+
+
+class TmuxStateMirror:
+    """サンドボックスの中の tmux の、Kiro の状態を、herdr のペインの状態表示に反映する。
+
+    herdr は、ペインの画面の下の行で Kiro を判定するので、tmux で分割すると判定できない。また、サンドボックスの中の Kiro は、
+    herdr から、エージェントとして認識されない。そこで、サンドボックスの外の、このプロセスが、tmux から各ペインの画面を読み、
+    Kiro の状態を判定して、herdr に報告する（report-agent）。Kiro が見つからなくなったら、報告をやめる（release-agent）。
+    herdr のソケットは、サンドボックスに見せない（見せると、他のペインに、キー入力を送れてしまう）。
+    """
+
+    def __init__(self, pane_id, socket_path, call=herdr_try, screens=tmux_screens, interval=1.0):
+        self.pane_id, self.socket_path = pane_id, socket_path
+        self.call, self.screens, self.interval = call, screens, interval
+        self.last = None
+        self._stop = threading.Event()
+        self._thread = None
+
+    def step(self):
+        state = combine_states(detect_kiro_state(screen) for screen in self.screens(self.socket_path))
+        if state == self.last:
+            return
+        if state is None:
+            self._release()
+        else:
+            self.call("pane", "report-agent", self.pane_id, "--source", "herdr:sbx", "--agent", "kiro",
+                      "--state", state, "--seq", str(time.time_ns()))
+        self.last = state
+
+    def _release(self):
+        self.call("pane", "release-agent", self.pane_id, "--source", "herdr:sbx", "--agent", "kiro")
+
+    def start(self):
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def _loop(self):
+        while not self._stop.wait(self.interval):
+            self.step()
+
+    def stop(self):
+        """ペインを閉じる途中（SIGHUP のあと、すぐ強制終了されうる）でも、長く待たない。"""
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=1)
+        if self.last is not None:
+            self._release()
+
+
+def herdr_pane_id(environ):
+    """herdr のペインの中で実行されているときだけ、そのペインの ID。"""
+    return environ.get("HERDR_PANE_ID") if environ.get("HERDR_ENV") == "1" else None
+
+
+def build_plan(args, home, tool_dirs, config=None):
+    """(MountPlan, 渡す環境変数名のリスト) を作る。"""
+    config = config or load_config()
+    applied = resolve_profiles(args.worktrees, args.profile, profile_dir())
+    profile = merge_profiles([p for _, _, p in applied])
+    warnings = []
+    extra_rw, w = expand_dirs(profile.rw)
+    warnings += w
+    ro_dirs, w = expand_dirs([*profile.ro, *args.ro])
+    warnings += w
+    rw_dirs = validate_worktrees([*args.worktrees, *extra_rw], home)
+    ro_dirs = validate_dirs(ro_dirs, home)
+    plan = plan_mounts(rw_dirs, ro_dirs, tool_dirs, profile.link_exclude)
+    plan.worktrees = list(rw_dirs)
+    plan.warnings += warnings
+    plan.gitlab = profile.gitlab
+    home_pairs, w = plan_home_mounts(config.ro, home)
+    plan.extra_ro_files += home_pairs
+    plan.warnings += w
+    shared_pairs, w = plan_home_mounts(config.rw, home, "rw")
+    plan.shared_rw = shared_pairs
+    plan.warnings += w
+    plan.state_mounts = plan_state_mounts(config.state, home)
+    plan.secret_env = list(dict.fromkeys([*config.secret_env, *profile.secret_env]))
+    plan.shell = config.shell
+    try:
+        plan_kiro(plan, home)
+    except SbxError as e:
+        plan.warnings.append(f"{e}（Kiro は使えません）")
+    plan.profiles = [(name, wt) for name, wt, _ in applied]
+    if profile.db:
+        plan.db = profile.db
+        plan.db_targets = find_db_targets_per_worktree(
+            [(wt, p.db.settings_files) for _, wt, p in applied if p.db], rw_dirs, profile.db.settings_files)
+        plan.relay_specs = [f"{PROXY_PORT}={INNER_DIR}/sock/proxy.sock",
+                            f"{profile.db.pg_port}={INNER_DIR}/sock/pg.sock",
+                            f"{profile.db.redis_port}={INNER_DIR}/sock/redis.sock"]
+        plan.extra_ro_files += [(REPO / "bin" / name, f"{INNER_BIN_DIR}/{name}") for name in EXPOSED_REPO_BINS]
+        plan.rw.append(slot_dir())
+    return plan, list(dict.fromkeys([*config.pass_env, *profile.pass_env, *args.pass_env]))
+
+
+def summarize(plan):
+    applied = ", ".join(f"{n}（{wt.name if wt else 'すべて'}）" for n, wt in plan.profiles) or "(なし)"
+    lines = [f"[sbx] プロファイル: {applied}",
+             f"[sbx] 書き込み可: {', '.join(map(str, plan.rw))}",
+             f"[sbx] 読み取り専用の参照: {', '.join(map(str, plan.ro)) or '(なし)'}",
+             f"[sbx] 読み取り専用に重ねた git のパス: {len(plan.ro_overlays) + len(plan.empty_dir_overlays) + len(plan.null_overlays)} 件",
+             f"[sbx] 見せるリンク先: {len(plan.links)} 件 / 除外したリンク: {', '.join(plan.excluded_links) or '(なし)'}"]
+    if plan.db:
+        lines.append(f"[sbx] DB: 専用ロール、接続できる DB は {plan.db.database_prefix}{plan.db.slot_min}〜{plan.db.slot_max} と postgres のみ、"
+                     f"資格情報を差し替える設定ファイル: {len(plan.db_targets)} 件、pspe を公開")
+    if plan.extra_ro_files:
+        lines.append(f"[sbx] 読み取り専用で見せる、ホームの設定など: {len(plan.extra_ro_files)} 件")
+    if plan.shared_rw:
+        lines.append(f"[sbx] ホストと共有する、書き込み可の領域: {', '.join(str(d) for _, d in plan.shared_rw)}")
+    if plan.state_mounts:
+        lines.append(f"[sbx] サンドボックス専用の領域: {', '.join(str(d) for _, d, _ in plan.state_mounts)}")
+    if plan.secret_env:
+        lines.append(f"[sbx] 秘密として渡す環境変数: {', '.join(plan.secret_env)}")
+    if plan.kiro:
+        lines.append("[sbx] Kiro: 認証は共有（実行ファイルは読み取り専用）、agent・steering・skills は読み取り専用、履歴はサンドボックス専用")
+    if plan.gitlab:
+        lines.append(f"[sbx] GitLab: {plan.gitlab.host}（glab と git の HTTPS。トークンは、起動時に決める）")
+    lines += [f"[sbx] 見せなかったリンク: {s}" for s in plan.skipped_links]
+    lines += [f"[sbx] 警告: {w}" for w in plan.warnings]
+    return "\n".join(lines)
+
+
+def write_private_file(path, text):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def run_sandbox(args, command, tmux=False):
+    """サンドボックスで command を実行し、終了コードを返す。tmux=True のときは、tmux のソケット用の領域も用意する。
+
+    利用者向けの入口は cmd_start（tmux を開く）。テストは、これを直接呼んで、コマンドを1つ実行する。
+    """
+    home = Path.home()
+    tool_dirs = existing_tool_dirs(home)
+    plan, pass_env = build_plan(args, home, tool_dirs)
+    extra_env, path_prefix = {}, []
+    if plan.gitlab:
+        extra_env.update(gitlab_env(plan.gitlab))
+    if plan.db:
+        extra_env.update(db_env(plan.db, slot_dir(), slot_key(plan.cwd)))
+        path_prefix = [INNER_BIN_DIR]
+    if plan.shell:
+        extra_env["SHELL"] = plan.shell
+    extra_env["SBX_WORKSPACES"] = workspaces_env(plan)
+    env = sandbox_env(os.environ, home, tool_dirs, pass_env, extra=extra_env, path_prefix=path_prefix)
+    for name in plan.secret_env:
+        env.pop(name, None)                  # 秘密は、bwrap の引数に載せない（一時ファイル経由で渡す）
+    if args.verbose or args.dry_run:
+        print(summarize(plan), file=sys.stderr)
+    else:
+        for w in plan.warnings:
+            print(f"sbx: 警告: {w}", file=sys.stderr)
+    if args.dry_run:
+        for i, target in enumerate(plan.db_targets):
+            plan.file_overrides.append((f"<run-dir>/db{i}.yml", target))
+        for i, dest in enumerate(plan.scratch_files):
+            plan.rw_pairs.append((f"<run-dir>/scratch{i}", dest))
+        if tmux:
+            plan.rw_pairs.append(("<run-dir>/tmux", f"{INNER_DIR}/tmux"))
+            plan.extra_ro_files.append((SANDBOX_DIR / "tmux.conf", TMUX_CONF))
+        print(shlex.join(bwrap_args(plan.rw, "<run-dir>", command, home, tool_dirs, env, plan=plan)))
+        return 0
+    db_user = db_password = None
+    if plan.db:
+        db_user, db_password = load_db_credentials()   # 何も起動する前に確認する（なければ、ここで失敗する）
+    gitlab_token = None
+    if plan.gitlab:
+        gitlab_token, source = load_gitlab_token(plan.gitlab, os.environ)
+        if gitlab_token is None:
+            print(f"sbx: 警告: GitLab: {source}。glab と git push は使えません", file=sys.stderr)
+        elif args.verbose:
+            print(f"[sbx] GitLab のトークン: {source}", file=sys.stderr)
+    run_dir = make_run_dir()
+    proc = None
+    mirror = None
+    try:
+        (run_dir / "empty").mkdir()
+        name, email = host_git_identity()
+        (run_dir / "gitignore").write_text(host_global_excludes(home), encoding="utf-8")
+        (run_dir / "gitconfig").write_text(
+            render_gitconfig(name, email, f"{INNER_DIR}/sock/gitignore",
+                             plan.gitlab.host if plan.gitlab and gitlab_token else None), encoding="utf-8")
+        secrets = {}
+        for name in plan.secret_env:
+            if os.environ.get(name):
+                secrets[name] = os.environ[name]
+            else:
+                print(f"sbx: 警告: 環境変数 {name} がないため、渡しません", file=sys.stderr)
+        if gitlab_token:
+            secrets["GITLAB_TOKEN"] = gitlab_token     # 専用のトークンファイルがあれば、そちらを優先する
+        if secrets:
+            (run_dir / "secrets").mkdir(mode=0o700)
+            for name, value in secrets.items():
+                write_private_file(run_dir / "secrets" / name, value)
+        for src, _, is_dir in plan.state_mounts:
+            if is_dir:
+                src.mkdir(parents=True, exist_ok=True)
+            else:
+                src.parent.mkdir(parents=True, exist_ok=True)
+                src.touch(exist_ok=True)
+        for d in plan.ensure_dirs:
+            Path(d).mkdir(parents=True, exist_ok=True)
+        if tmux:
+            (run_dir / "tmux").mkdir(mode=0o700)
+            plan.rw_pairs.append((run_dir / "tmux", f"{INNER_DIR}/tmux"))
+            plan.extra_ro_files.append((SANDBOX_DIR / "tmux.conf", TMUX_CONF))
+        for i, dest in enumerate(plan.scratch_files):
+            copy = run_dir / f"scratch{i}"
+            shutil.copyfile(dest, copy)
+            copy.chmod(0o600)
+            plan.rw_pairs.append((copy, dest))
+        if plan.db:
+            slot_dir().mkdir(parents=True, exist_ok=True)
+            for i, target in enumerate(plan.db_targets):
+                out = run_dir / f"db{i}.yml"
+                write_private_file(out, patch_settings_yaml(target.read_text(encoding="utf-8"), db_user, db_password))
+                plan.file_overrides.append((out, target))
+        pane = herdr_pane_id(os.environ) if tmux else None
+        if pane:
+            mirror = TmuxStateMirror(pane, run_dir / "tmux" / "sock")
+            mirror.start()
+        with outer_processes(run_dir, args.mode, args.allow, args.allow_ports, args.log, db=plan.db, pg_user=db_user):
+            proc = subprocess.Popen(bwrap_args(plan.rw, run_dir, command, home, tool_dirs, env, plan=plan))
+            try:
+                return exit_code(proc.wait())
+            except KeyboardInterrupt:
+                proc.terminate()
+                try:
+                    return exit_code(proc.wait(timeout=5))
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    return exit_code(proc.wait())
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+        shutil.rmtree(run_dir, ignore_errors=True)     # 秘密を含むので、先に消す（そのあとで、強制終了されても残らない）
+        if mirror:
+            mirror.stop()
+
+
+def cmd_start(args):
+    """利用者向けの入口: サンドボックス内で tmux を開き、Kiro とシェルを並べる。"""
+    home = Path.home()
+    plan, _ = build_plan(args, home, existing_tool_dirs(home))     # Kiro が使えるか（警告は、run_sandbox が出す）
+    if not plan.kiro and args.command:
+        print("sbx: 警告: Kiro が使えないため、-- の後ろの引数は使いません", file=sys.stderr)
+    return run_sandbox(args, kiro_tmux_command(args.command, plan.kiro), tmux=True)
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["--help"]:
+        print(__doc__)
+        return 0
+    if argv[:1] == ["show"]:
+        code, text = show_workspaces(os.environ)
+        print(text, file=sys.stdout if code == 0 else sys.stderr)
+        return code
+    if argv[:1] and argv[0] in ("run", "herdr") and not Path(argv[0]).is_dir():
+        print(f"sbx: サブコマンドの {argv[0]} は廃止しました。sbx WORKTREE... [-- KIRO_ARGS] で、サンドボックス内の tmux を開きます",
+              file=sys.stderr)
+        return 2
+    # 端末やペインを閉じたとき（SIGHUP）と、終了の要求（SIGTERM）でも、後始末（finally）を走らせる
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
+    try:
+        return cmd_start(parse_args(argv))
+    except SbxError as e:
+        print(f"sbx: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

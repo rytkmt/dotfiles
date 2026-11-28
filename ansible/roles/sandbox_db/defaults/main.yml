@@ -1,0 +1,5 @@
+sandbox_db_user: sbx
+sandbox_db_credentials: "{{ ansible_env.HOME }}/.config/sbx/db.toml"
+# true にすると、ロールが既にあっても、資格情報ファイルのパスワードに合わせて更新する
+# （資格情報ファイルを消して再生成したときなどに使う）。
+sandbox_db_reset_password: false

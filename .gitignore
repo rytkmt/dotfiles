@@ -6,3 +6,4 @@ nvim/.netrwhist
 nvim/plugin/packer_compiled.lua
 nextjs-nodejs/
 irb/irb_history
+__pycache__/
