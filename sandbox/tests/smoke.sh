@@ -35,6 +35,7 @@ echo "== 基本動作"
 check "コマンドが実行できる" test "$(sb sh -c 'echo ok')" = ok
 check "作業ディレクトリが worktree になる" test "$(sb pwd)" = "$WT"
 check "SBX_WORKSPACES に、書き込み可の worktree が入る" test "$(sb sh -c 'echo $SBX_WORKSPACES')" = "$WT"
+check "設定ファイルがなくても（素の bash でも）、sbx show が使える" bash -c "[[ \"\$($SBX --allow '$ALLOW' --log '$LOG' '$WT' -- bash -c 'sbx show' 2>&1)\" == *'$WT  ← 作業ディレクトリ'* ]]"
 sb sh -c 'exit 7'; check "終了コードが伝わる（7）" test $? -eq 7
 sb sh -c 'echo x > written.txt'
 check "worktree に書き込める（ホスト側にも反映）" test -f "$WT/written.txt"

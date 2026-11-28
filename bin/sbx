@@ -142,7 +142,8 @@ KIRO_SCRATCH_FILES = ("bunfig.toml",)
 KIRO_STATE_DIRS = ("sessions", "session-index", "logs", "checkpoints")   # outputs は、設定ファイルの [mounts] rw で共有する
 KIRO_RO_ITEMS = ("agents/sandbox.json", "steering", "skills")   # ~/.kiro から、読み取り専用で見せるもの（リンクは、実体を見せる）
 KIRO_COMMAND = ["kiro-cli", "chat", "--agent", "sandbox"]
-EXPOSED_REPO_BINS = ("pspe",)       # DB を使うプロファイルで、サンドボックス内の PATH に出す、dotfiles の bin のコマンド
+EXPOSED_REPO_BINS = ("pspe",)
+ALWAYS_EXPOSED_BINS = ("sbx",)    # どのプロファイルでも、サンドボックスの中の PATH に出す（sbx show のため）       # DB を使うプロファイルで、サンドボックス内の PATH に出す、dotfiles の bin のコマンド
 
 # サンドボックス内の起動ラッパー: 引数は N、中継スクリプト、中継の指定 N 個、コマンド。
 # 中継を裏で起動し、すべてのポートが開くのを待ってから、コマンドに置き換わる。
@@ -1321,6 +1322,7 @@ def build_plan(args, home, tool_dirs, config=None):
     plan = plan_mounts(rw_dirs, ro_dirs, tool_dirs, profile.link_exclude)
     plan.worktrees = list(rw_dirs)
     plan.warnings += warnings
+    plan.extra_ro_files += [(REPO / "bin" / name, f"{INNER_BIN_DIR}/{name}") for name in ALWAYS_EXPOSED_BINS]
     plan.gitlab = profile.gitlab
     home_pairs, w = plan_home_mounts(config.ro, home)
     plan.extra_ro_files += home_pairs
@@ -1389,12 +1391,11 @@ def run_sandbox(args, command, tmux=False):
     home = Path.home()
     tool_dirs = existing_tool_dirs(home)
     plan, pass_env = build_plan(args, home, tool_dirs)
-    extra_env, path_prefix = {}, []
+    extra_env, path_prefix = {}, [INNER_BIN_DIR]
     if plan.gitlab:
         extra_env.update(gitlab_env(plan.gitlab))
     if plan.db:
         extra_env.update(db_env(plan.db, slot_dir(), slot_key(plan.cwd)))
-        path_prefix = [INNER_BIN_DIR]
     if plan.shell:
         extra_env["SHELL"] = plan.shell
     extra_env["SBX_WORKSPACES"] = workspaces_env(plan)

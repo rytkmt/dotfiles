@@ -188,7 +188,8 @@ class DbPlanTest(unittest.TestCase):
         plan = self._plan()
         self.assertEqual(plan.db_targets, [self.dev / "test.local.yml"])
         self.assertEqual(plan.relay_specs, ["18080=/run/sbx/sock/proxy.sock", "5432=/run/sbx/sock/pg.sock", "6379=/run/sbx/sock/redis.sock"])
-        self.assertEqual(plan.extra_ro_files, [(sbx.REPO / "bin" / "pspe", "/run/sbx/bin/pspe")])
+        self.assertIn((sbx.REPO / "bin" / "pspe", "/run/sbx/bin/pspe"), plan.extra_ro_files)
+        self.assertIn((sbx.REPO / "bin" / "sbx", "/run/sbx/bin/sbx"), plan.extra_ro_files)   # sbx show のため、常に
         self.assertIn(self.root / "data" / "sbx" / "slotlock", plan.rw)
 
     def test_missing_settings_file_is_an_error(self):
