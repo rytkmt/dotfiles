@@ -146,7 +146,7 @@ KIRO_STATE_DIRS = ("sessions", "session-index", "logs", "checkpoints")   # outpu
 KIRO_RO_ITEMS = ("agents/sandbox.json", "steering", "skills")   # ~/.kiro から、読み取り専用で見せるもの（リンクは、実体を見せる）
 KIRO_COMMAND = ["kiro-cli", "chat", "--agent", "sandbox"]
 EXPOSED_REPO_BINS = ("pspe",)
-ALWAYS_EXPOSED_BINS = ("sbx",)    # どのプロファイルでも、サンドボックスの中の PATH に出す（sbx show のため）
+ALWAYS_EXPOSED_BINS = ("sbx", "sbx-issue-note")    # どのプロファイルでも、サンドボックスの中の PATH に出す（sbx show と、GitLab の issue のコメントの追記のため）
 SHIMS_DIR = SANDBOX_DIR / "shims"  # サンドボックスの中で、ホストのコマンドを置き換えるもの（同じ名前で、PATH の先頭に出す）
 
 
