@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""sbx のサンドボックスの中から、Backlog の API を読む（GET だけ）。
+
+curl は、書き込み（-d、-X POST）もできるので、サンドボックスの agent は承認を求める。その代わりに、読み取りだけができるこのコマンドを使う。
+agent は、このコマンドを承認なしで実行できる。
+
+  sbx-backlog PATH [KEY=VALUE ...]
+
+  PATH : API v2 のパス（例: issues/PROJ-123、issues/PROJ-123/comments、projects/PROJ）
+  KEY=VALUE : クエリの引数（例: order=asc count=100）。apiKey は指定できない
+  出力 : 応答の JSON（整形済み）
+
+環境変数 BACKLOG_DOMAIN（例: example.backlog.jp）と BACKLOG_API_KEY を使う。キーは、引数にも出力にも出さない。
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+PATH_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_/.")
+MAX_BYTES = 5_000_000
+
+
+class BacklogError(Exception):
+    pass
+
+
+def api_path(path):
+    """API v2 のパスを確かめる（英数字、-、_、/、. だけ。.. と、先頭の / は不可）。"""
+    path = path.strip()
+    if path.startswith("/api/v2/"):
+        path = path[len("/api/v2/"):]
+    if not path or path.startswith("/") or ".." in path.split("/") or not set(path) <= PATH_CHARS:
+        raise BacklogError(f"パスの指定が正しくありません: {path!r}（例: issues/PROJ-123）")
+    return path
+
+
+def query_params(args):
+    """KEY=VALUE の並びを、クエリの引数にする（apiKey は指定できない。同じキーは配列として繰り返せる）。"""
+    params = []
+    for a in args:
+        key, sep, value = a.partition("=")
+        if not sep or not key or not all(c.isalnum() or c in "_[]" for c in key):
+            raise BacklogError(f"クエリは KEY=VALUE で指定してください: {a!r}")
+        if key.lower() == "apikey":
+            raise BacklogError("apiKey は指定できません（環境変数 BACKLOG_API_KEY を使う）")
+        params.append((key, value))
+    return params
+
+
+def domain(environ):
+    d = environ.get("BACKLOG_DOMAIN", "").strip()
+    if not d or not all(c.isalnum() or c in "-." for c in d):
+        raise BacklogError("環境変数 BACKLOG_DOMAIN がないか、正しくありません")
+    return d
+
+
+def build_url(environ, path, params):
+    key = environ.get("BACKLOG_API_KEY", "").strip()
+    if not key:
+        raise BacklogError("環境変数 BACKLOG_API_KEY がありません")
+    query = urllib.parse.urlencode(params + [("apiKey", key)])
+    return f"https://{domain(environ)}/api/v2/{api_path(path)}?{query}", key
+
+
+def fetch(url, key, opener=urllib.request.urlopen):
+    """GET して、JSON を返す。エラーの文言からは、キーを消す。"""
+    try:
+        with opener(urllib.request.Request(url, method="GET"), timeout=30) as r:
+            body = r.read(MAX_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        detail = e.read(2000).decode("utf-8", "replace") if e.fp else ""
+        raise BacklogError(f"HTTP {e.code}: {detail}".replace(key, "<BACKLOG_API_KEY>")) from None
+    except (urllib.error.URLError, OSError) as e:
+        raise BacklogError(f"接続に失敗しました: {e}".replace(key, "<BACKLOG_API_KEY>")) from None
+    if len(body) > MAX_BYTES:
+        raise BacklogError(f"応答が大きすぎます（上限 {MAX_BYTES} バイト）")
+    try:
+        return json.loads(body)
+    except ValueError:
+        raise BacklogError("応答が JSON ではありません（ファイルの取得などは、このコマンドでは扱えません）") from None
+
+
+def main(argv, environ=os.environ, opener=urllib.request.urlopen):
+    if len(argv) < 2 or argv[1] in ("-h", "--help"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        url, key = build_url(environ, argv[1], query_params(argv[2:]))
+        print(json.dumps(fetch(url, key, opener), ensure_ascii=False, indent=2))
+    except BacklogError as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
