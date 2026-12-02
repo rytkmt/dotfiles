@@ -45,6 +45,8 @@
                                     # 初回は空。末尾が / ならディレクトリ）。中身は ~/.local/share/sbx/state/ に残る
     [shell]
     path = "/usr/bin/zsh"           # tmux で開くシェル（既定は /bin/bash）
+    [lemonade]                     # 書くと、サンドボックスの中の lemonade で、copy と paste ができる（open などは不可）
+    path = "~/.local/bin/lemonade"   # ホストの lemonade（Windows の exe。省略時の値）。外側の sbx が、代わりに実行する
   見せてはいけないもの（~/.ssh、~/.aws、~/.zprofile.local、~/.zsh_history、~/git/dotfiles-private など）は、ro や rw に書くと
   エラー。ただし ~/.kiro/outputs（Kiro の成果物の置き場）と ~/git/dotfiles-private/kiro/references（steering が読む手順の
   メモ）は、例外として見せられる。
@@ -322,6 +324,17 @@ class Config:
     rw: list = field(default_factory=list)
     state: list = field(default_factory=list)
     shell: str = None
+    lemonade: str = None        # ホストの lemonade のパス（[lemonade] を書いたとき）
+
+
+def parse_lemonade(table, source):
+    unknown = set(table) - {"path"}
+    if unknown:
+        raise SbxError(f"{source}: [lemonade] の知らない項目です: {', '.join(sorted(unknown))}")
+    path = table.get("path", "~/.local/bin/lemonade")
+    if not isinstance(path, str) or not path.startswith(("/", "~/")):
+        raise SbxError(f"{source}: [lemonade] path は、/ か ~/ で始まるパスにしてください")
+    return path
 
 
 def config_path():
@@ -329,10 +342,10 @@ def config_path():
 
 
 def parse_config(data, source="config"):
-    for name in ("env", "mounts", "shell"):
+    for name in ("env", "mounts", "shell", "lemonade"):
         if not isinstance(data.get(name, {}), dict):
             raise SbxError(f"{source}: [{name}] はテーブルにしてください")
-    unknown = set(data) - {"env", "mounts", "shell"}
+    unknown = set(data) - {"env", "mounts", "shell", "lemonade"}
     if unknown:
         raise SbxError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
     env, mounts, shell = data.get("env", {}), data.get("mounts", {}), data.get("shell", {})
@@ -341,7 +354,8 @@ def parse_config(data, source="config"):
         raise SbxError(f"{source}: [shell] path は、絶対パスの文字列にしてください")
     return Config(pass_env=_env_names(env, "pass", source), secret_env=_env_names(env, "secrets", source),
                   ro=_str_list(mounts, "ro", source), rw=_str_list(mounts, "rw", source),
-                  state=_str_list(mounts, "state", source), shell=path)
+                  state=_str_list(mounts, "state", source), shell=path,
+                  lemonade=parse_lemonade(data["lemonade"], source) if "lemonade" in data else None)
 
 
 def load_config(path=None):
@@ -506,6 +520,7 @@ class MountPlan:
     shell: str = None
     kiro: bool = False
     relay_specs: list = field(default_factory=list)     # サンドボックス内の中継の指定（空なら、プロキシだけ）
+    lemonade: Path = None                               # ホストの lemonade（lemonade の中継をするとき）
     db: DbConfig = None
     gitlab: GitlabConfig = None
     db_targets: list = field(default_factory=list)      # 資格情報を差し替える設定ファイルの実体
@@ -1130,8 +1145,8 @@ def _wait_for_socket(path, proc, timeout=10):
 
 
 @contextlib.contextmanager
-def outer_processes(run_dir, mode, allow, allow_ports, log_path, db=None, pg_user=None):
-    """プロキシ（と、DB を使うときは DB の中継）を起動し、終了時に必ず止める。"""
+def outer_processes(run_dir, mode, allow, allow_ports, log_path, db=None, pg_user=None, lemonade=None):
+    """プロキシ（と、DB を使うときは DB の中継、クリップボードを使うときはその中継）を起動し、終了時に必ず止める。"""
     Path(log_path).parent.mkdir(parents=True, exist_ok=True)
     run_dir = Path(run_dir)
 
@@ -1153,6 +1168,9 @@ def outer_processes(run_dir, mode, allow, allow_ports, log_path, db=None, pg_use
                    f"pg:{run_dir / 'pg.sock'}=127.0.0.1:{db.pg_port}",
                    f"{run_dir / 'redis.sock'}=127.0.0.1:{db.redis_port}"],
                   [run_dir / "pg.sock", run_dir / "redis.sock"])
+        if lemonade is not None:
+            start([sys.executable, str(SANDBOX_DIR / "lemonade_broker.py"), "--listen", str(run_dir / "lemonade.sock"),
+                   "--lemonade", str(lemonade)], [run_dir / "lemonade.sock"])
         yield
     finally:
         for proc in procs:
@@ -1364,7 +1382,18 @@ def build_plan(args, home, tool_dirs, config=None):
                             f"{profile.db.redis_port}={INNER_DIR}/sock/redis.sock"]
         plan.extra_ro_files += [(REPO / "bin" / name, f"{INNER_BIN_DIR}/{name}") for name in EXPOSED_REPO_BINS]
         plan.rw.append(slot_dir())
+    if config.lemonade:
+        plan_lemonade(plan, config.lemonade, home)
     return plan, list(dict.fromkeys([*config.pass_env, *profile.pass_env, *args.pass_env]))
+
+
+def plan_lemonade(plan, lemonade, home):
+    """クリップボードの中継を計画に足す。ホストの lemonade が実行できなければ、警告だけ出して使わない。"""
+    path = Path(str(home) + lemonade[1:]) if lemonade.startswith("~/") else Path(lemonade)
+    if not (path.exists() and os.access(path, os.X_OK)):
+        plan.warnings.append(f"ホストの lemonade を実行できません: {path}（サンドボックスの中の lemonade は使えません）")
+        return
+    plan.lemonade = path
 
 
 def summarize(plan):
@@ -1493,7 +1522,8 @@ def run_sandbox(args, command, tmux=False):
         if pane:
             mirror = TmuxStateMirror(pane, run_dir / "tmux" / "sock")
             mirror.start()
-        with outer_processes(run_dir, args.mode, args.allow, args.allow_ports, args.log, db=plan.db, pg_user=db_user):
+        with outer_processes(run_dir, args.mode, args.allow, args.allow_ports, args.log, db=plan.db, pg_user=db_user,
+                             lemonade=plan.lemonade):
             proc = subprocess.Popen(bwrap_args(plan.rw, run_dir, command, home, tool_dirs, env, plan=plan))
             try:
                 return exit_code(proc.wait())
