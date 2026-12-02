@@ -5,6 +5,10 @@
 # - `.history`（自分が入力したプロンプト）を検索源にする（chat.historyMode=session 前提）
 # - `.json` からメタ（title / cwd / updated_at / session_id）を取得して一覧化
 # - fzf で選択し、該当 cwd に移動して `kiro-cli chat --resume-id <id>` を実行
+# - sbx（サンドボックス）のセッション（~/.local/share/sbx/kiro/sessions/cli）も [sbx] の印を付けて並べる。
+#   選ぶと、ホストのセッションの置き場にコピーしてから、ホストの Kiro で再開する（サンドボックス側の元は残る）。
+#   コピーするとき、セッション中に「常に許可」した記録（session_state.permissions）は空にする
+#   （サンドボックスの中で許可したものを、境界のないホストに持ち込まないため）。コピー済みなら、ホストのものとして扱う。
 #
 # 使い方:
 #   kiro-h            全セッションを fzf で選択
@@ -16,6 +20,7 @@
 set -euo pipefail
 
 SESSIONS_DIR="$HOME/.kiro/sessions/cli"
+SBX_SESSIONS_DIR="$HOME/.local/share/sbx/kiro/sessions/cli"
 
 # --- 依存チェック ---
 for cmd in fzf jq; do
@@ -41,17 +46,22 @@ fi
 query="${1:-}"
 
 # --- fzf に流す一覧を生成 ---
-# 出力フォーマット（TAB区切り）: session_id \t 表示行
-#   表示行: <更新日> <ディレクトリ名>  <title>
+# 出力フォーマット（TAB区切り）: 表示行 \t セッションのパス（拡張子なし）
+#   表示行: <更新日> <ディレクトリ名>  <title>（sbx のセッションは、ディレクトリ名の前に [sbx]）
 build_list() {
-  local h base json id
-  for h in "$SESSIONS_DIR"/*.history; do
+  local h base json id mark
+  for h in "$SESSIONS_DIR"/*.history "$SBX_SESSIONS_DIR"/*.history; do
     [ -e "$h" ] || continue
     base="${h%.history}"
     json="$base.json"
     [ -f "$json" ] || continue
 
     id="$(basename "$base")"
+    mark=""
+    if [ "$(dirname "$h")" = "$SBX_SESSIONS_DIR" ]; then
+      [ -f "$SESSIONS_DIR/$id.json" ] && continue   # コピー済み（ホストのものとして出す）
+      mark="[sbx] "
+    fi
 
     # メタを1回の jq で取り出す（updated_at / cwd / title）
     local meta date dir title
@@ -60,6 +70,7 @@ build_list() {
     IFS=$'\t' read -r date dir title <<<"$meta"
 
     dir="$(basename "${dir:-}")"         # 末端ディレクトリ名
+    dir="${mark}${dir}"
     dir="${dir:0:30}"                    # 長いディレクトリ名は切り詰め
     # 表示文言は最後に入力したプロンプト（無ければ title）
     local last
@@ -73,11 +84,11 @@ build_list() {
     #   新しいプロンプトが行頭側に来るよう行順を逆にする（tac）
     body="$(tac "$h" | tr '\t\n' '  ')"
 
-    # 2列(TAB区切り): 表示＋本文（1列目） \t session_id（2列目）
+    # 2列(TAB区切り): 表示＋本文（1列目） \t セッションのパス（2列目。拡張子なし）
     #   1列目=表示ラベル(日付/dir/title)＋本文… fzf の表示・検索の両方に使う。
     #         本文は行末側に連結し、--no-hscroll で画面右へ流さず行頭を固定表示する。
-    #   2列目=session_id… --nth=1 で検索対象から除外。preview/選択結果に使う。
-    printf '%s  %-30s  %s    %s\t%s\n' "$date" "$dir" "$title" "$body" "$id"
+    #   2列目=セッションのパス… --nth=1 で検索対象から除外。preview/選択結果に使う。
+    printf '%s  %-30s  %s    %s\t%s\n' "$date" "$dir" "$title" "$body" "$base"
   done | sort -r          # 表示（日付先頭）で新しい順
 }
 
@@ -104,14 +115,40 @@ selected="$(
           --prompt='kiro session> ' \
           --height='80%' \
           --border \
-          --preview="kiro-h-preview '$SESSIONS_DIR'/{2}.history {q}" \
+          --preview="kiro-h-preview {2}.history {q}" \
           --preview-window='up,70%,wrap,border-none'
 )" || exit 0   # ESC/Ctrl-C は静かに終了
 
 [ -n "$selected" ] || exit 0
 
-# 選択行の最終列（最後のTAB以降）が session_id（2列目）
-session_id="${selected##*$'\t'}"
+# 選択行の最終列（最後のTAB以降）がセッションのパス（2列目）
+base="${selected##*$'\t'}"
+session_id="$(basename "$base")"
+
+# sbx のセッションは、ホストの置き場にコピーする（常に許可した記録は空にする。拒否の記録は残す）
+if [ "$(dirname "$base")" = "$SBX_SESSIONS_DIR" ]; then
+  mkdir -p "$SESSIONS_DIR"
+  tmp="$(mktemp "$SESSIONS_DIR/.kiro-h.XXXXXX")"
+  if ! jq '.session_state.permissions |= (if type == "object" then
+        .trusted_tools = [] | .allowed_commands = []
+        | if (.filesystem | type) == "object" then .filesystem.allowed_read_paths = [] | .filesystem.allowed_write_paths = [] else . end
+      else . end)' "$base.json" >"$tmp"; then
+    rm -f "$tmp"
+    echo "kiro-h: sbx のセッションを読めません: $base.json" >&2
+    exit 1
+  fi
+  cp -p "$base.jsonl" "$SESSIONS_DIR/$session_id.jsonl"
+  cp -p "$base.history" "$SESSIONS_DIR/$session_id.history"
+  mv "$tmp" "$SESSIONS_DIR/$session_id.json"
+  echo "sbx のセッションを、ホストにコピーしました（セッション中に許可した記録は空にしました）。"
+  for d in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/sbx/sbx-*; do
+    pid="$(cat "$d/pid" 2>/dev/null)" || continue
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      echo "kiro-h: 注意: 動いている sbx があります。その中で同じセッションを開いていると、2か所で別々に進みます。" >&2
+      break
+    fi
+  done
+fi
 cwd="$(jq -r '.cwd' "$SESSIONS_DIR/$session_id.json" 2>/dev/null)"
 
 if [ -z "$cwd" ] || [ ! -d "$cwd" ]; then
