@@ -44,6 +44,20 @@ class KiroFixture(unittest.TestCase):
 
 
 class PlanKiroTest(KiroFixture):
+    def test_theme_is_shown_read_only_only_when_present(self):
+        dests = [str(d) for _, d in self._plan().extra_ro_files]
+        self.assertNotIn(str(self.home / ".kiro/settings/kiro_cli_theme.json"), dests)
+        self.assertFalse(any("kiro_cli_theme" in w for w in self._plan().warnings))   # なくても警告しない
+        settings = self.home / ".kiro" / "settings"
+        settings.mkdir(parents=True)
+        (self.private / "settings").mkdir()
+        (self.private / "settings" / "kiro_cli_theme.json").write_text('{"promptPreset": "x"}')
+        (settings / "kiro_cli_theme.json").symlink_to(self.private / "settings" / "kiro_cli_theme.json")
+        (settings / "cli.json").write_text("{}")
+        pairs = dict((str(dest), src) for src, dest in self._plan().extra_ro_files)
+        self.assertEqual(pairs[str(settings / "kiro_cli_theme.json")], self.private / "settings" / "kiro_cli_theme.json")
+        self.assertNotIn(str(settings / "cli.json"), pairs)                             # ほかの設定は見せない
+
     def test_auth_data_is_shared_but_executables_are_read_only(self):
         plan = self._plan()
         self.assertIn(self.data, plan.rw)

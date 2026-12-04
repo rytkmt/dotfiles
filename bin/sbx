@@ -145,7 +145,8 @@ KIRO_EXECUTABLES = ("bun", "bun.sha256", "node", "node.sha256", "tui.js", "tui.j
 KIRO_SCRATCH_FILES = ("bunfig.toml",)
 # サンドボックス専用に永続化する、Kiro の状態（ホストの会話の履歴とは、分ける）。
 KIRO_STATE_DIRS = ("sessions", "session-index", "logs", "checkpoints")   # outputs は、設定ファイルの [mounts] rw で共有する
-KIRO_RO_ITEMS = ("agents/sandbox.json", "steering", "skills")   # ~/.kiro から、読み取り専用で見せるもの（リンクは、実体を見せる）
+KIRO_RO_ITEMS = ("agents/sandbox.json", "steering", "skills")
+KIRO_RO_OPTIONAL = ("settings/kiro_cli_theme.json",)   # あれば、読み取り専用で見せるもの（UI のテーマ。なくても警告しない）   # ~/.kiro から、読み取り専用で見せるもの（リンクは、実体を見せる）
 KIRO_COMMAND = ["kiro-cli", "chat", "--agent", "sandbox"]
 EXPOSED_REPO_BINS = ("pspe",)
 ALWAYS_EXPOSED_BINS = ("sbx", "sbx-issue-note", "sbx-backlog", "sbx-glab")    # どのプロファイルでも、サンドボックスの中の PATH に出す（sbx show、GitLab の issue のコメントの追記、Backlog の読み取り、MR と issue の本文のファイル渡しのため）
@@ -768,7 +769,8 @@ def plan_kiro(plan, home, state_root=None):
 
     - 認証（~/.local/share/kiro-cli）は、ホストのものを共有する（書き込み可。トークンの更新のため）。
       ただし、実行ファイル類は、読み取り専用で重ねる。
-    - agent（sandbox.json）、steering、skills は、読み取り専用で見せる（リンクは、実体を見せる）。MCP の設定と hooks は渡さない。
+    - agent（sandbox.json）、steering、skills と、UI のテーマ（settings/kiro_cli_theme.json。あれば）は、読み取り専用で見せる
+      （リンクは、実体を見せる）。ほかの設定（settings/cli.json）、MCP の設定、hooks は渡さない。
     - 会話の履歴などは、サンドボックス専用のディレクトリに残す（ホストの履歴は、見せない）。
     """
     home, state_root = Path(home), Path(state_root or kiro_state_root())
@@ -785,6 +787,10 @@ def plan_kiro(plan, home, state_root=None):
             plan.extra_ro_files.append((Path(os.path.realpath(src)), src))
         else:
             plan.warnings.append(f"~/.kiro/{rel} が見つかりません（sandbox エージェントのリンクは、ansible の dotfiles_private ロールで作ります）")
+    for rel in KIRO_RO_OPTIONAL:
+        src = home / ".kiro" / rel
+        if src.is_file():
+            plan.extra_ro_files.append((Path(os.path.realpath(src)), src))
     for name in KIRO_STATE_DIRS:
         plan.rw_pairs.append((state_root / name, home / ".kiro" / name))
         plan.ensure_dirs.append(state_root / name)
