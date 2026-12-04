@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""sbx のサンドボックスの中から、GitLab の MR と issue を作る・更新する（本文はファイルで渡す）。
+
+Kiro は、コマンド置換（"$(cat FILE)"）を含むコマンドを、自動承認の規則に当たっても、必ず承認に回す。
+そのため、glab mr create --description "$(cat FILE)" は、毎回止まる。このコマンドは、本文をファイルで受け取り、
+--description に置き換えて glab を実行する。サンドボックスの agent は、このコマンドを承認なしで実行できる。
+
+  sbx-glab mr create    [glab の引数...] --description-file FILE
+  sbx-glab mr update ID [glab の引数...] --description-file FILE
+  sbx-glab issue create [glab の引数...] --description-file FILE
+  sbx-glab issue update ID [glab の引数...] --description-file FILE
+
+  FILE: 本文。~/.kiro/outputs/ の下のファイルだけ（秘密のファイルを、本文に載せないため）
+  --description-file を付けなければ、glab にそのまま渡す。--description（-d）とは一緒に使えない。
+  MR の Draft の解除（mr update の --ready、-r）はできない（Kiro の MR は Draft のまま、解除はユーザーが行う）。
+"""
+import os
+import sys
+from pathlib import Path
+
+ALLOWED = {("mr", "create"), ("mr", "update"), ("issue", "create"), ("issue", "update")}
+ALLOWED_FILE_DIR = Path.home() / ".kiro" / "outputs"
+MAX_BODY = 1_000_000
+
+
+class GlabError(Exception):
+    pass
+
+
+def read_body(path, allowed_dir=None):
+    allowed = Path(allowed_dir or ALLOWED_FILE_DIR).resolve()
+    p = Path(path).expanduser().resolve()
+    if allowed not in p.parents:
+        raise GlabError(f"本文のファイルは、{allowed} の下のものだけです: {p}")
+    if not p.is_file():
+        raise GlabError(f"ファイルがありません: {p}")
+    text = p.read_text(encoding="utf-8")
+    if len(text) > MAX_BODY:
+        raise GlabError(f"ファイルが大きすぎます（{len(text)} 文字）: {p}")
+    return text
+
+
+def build_argv(args, allowed_dir=None):
+    """sbx-glab の引数から、glab の引数を作る。"""
+    if len(args) < 2 or (args[0], args[1]) not in ALLOWED:
+        raise GlabError("使えるのは mr create、mr update、issue create、issue update だけです")
+    out, body_file, i = list(args[:2]), None, 2
+    while i < len(args):
+        a = args[i]
+        if a == "--description-file":
+            if i + 1 >= len(args):
+                raise GlabError("--description-file のあとに、ファイルを指定してください")
+            body_file, i = args[i + 1], i + 2
+            continue
+        if a.startswith("--description-file="):
+            body_file, i = a.split("=", 1)[1], i + 1
+            continue
+        if a in ("--description", "-d") or a.startswith("--description="):
+            raise GlabError("--description は使えません。本文は --description-file で渡してください")
+        if args[0] == "mr" and args[1] == "update" and (a in ("--ready", "-r") or a.startswith("--ready=")):
+            raise GlabError("MR の Draft の解除（--ready）は、サンドボックスの中ではできません")
+        out.append(a)
+        i += 1
+    if body_file is not None:
+        out += ["--description", read_body(body_file, allowed_dir)]
+    return ["glab", *out]
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        cmd = build_argv(argv[1:])
+    except GlabError as e:
+        print(f"sbx-glab: {e}", file=sys.stderr)
+        return 1
+    os.execvp(cmd[0], cmd)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
