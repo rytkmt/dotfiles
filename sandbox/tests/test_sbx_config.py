@@ -195,3 +195,16 @@ class BuildPlanWithConfigTest(HomeFixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SandboxBundleAndExcludesTest(unittest.TestCase):
+    def test_vendor_bundle_is_added_to_the_global_excludes_once(self):
+        self.assertEqual(sbx.sandbox_global_excludes(""), "# sbx（サンドボックスの中だけ）\nvendor/bundle/\n")
+        self.assertEqual(sbx.sandbox_global_excludes(".kiro/\n"), ".kiro/\n# sbx（サンドボックスの中だけ）\nvendor/bundle/\n")
+        self.assertEqual(sbx.sandbox_global_excludes(".kiro/"), ".kiro/\n# sbx（サンドボックスの中だけ）\nvendor/bundle/\n")
+        self.assertEqual(sbx.sandbox_global_excludes(".kiro/\nvendor/bundle/\n"), ".kiro/\nvendor/bundle/\n")
+
+    def test_bundle_user_config_sets_only_the_path(self):
+        self.assertEqual(sbx.BUNDLE_USER_CONFIG_TEXT, '---\nBUNDLE_PATH: "vendor/bundle"\n')
+        env = sbx.sandbox_env({}, Path("/home/u"), [])
+        self.assertEqual(env["BUNDLE_USER_CONFIG"], "/run/sbx/sock/bundle_config")

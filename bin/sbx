@@ -843,6 +843,9 @@ def sandbox_env(environ, home, tool_dirs, pass_env=(), extra=None, path_prefix=(
         env[k] = PROXY_URL
     env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1,localhost"
     env["GIT_CONFIG_GLOBAL"] = f"{INNER_DIR}/sock/gitconfig"
+    # bundler の全体の設定（優先度は、プロジェクトの .bundle/config と環境変数より低い）。BUNDLE_PATH の設定がない
+    # プロジェクトで、読み取り専用の Ruby の本体の場所に gem を入れようとして失敗するのを防ぐ
+    env["BUNDLE_USER_CONFIG"] = f"{INNER_DIR}/sock/bundle_config"
     env["GIT_TERMINAL_PROMPT"] = "0"
     env.update(extra or {})
     return env
@@ -1053,6 +1056,20 @@ def host_global_excludes(home):
 
 def _q(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+BUNDLE_USER_CONFIG_TEXT = '---\nBUNDLE_PATH: "vendor/bundle"\n'
+SANDBOX_EXTRA_EXCLUDES = ("vendor/bundle/",)    # 上の BUNDLE_PATH に入れた gem を、git に入れない
+
+
+def sandbox_global_excludes(host_excludes):
+    """ホストのグローバルの gitignore に、サンドボックスの中だけで無視するものを足す。"""
+    lines = host_excludes.splitlines()
+    extra = [e for e in SANDBOX_EXTRA_EXCLUDES if e not in lines]
+    if not extra:
+        return host_excludes
+    head = host_excludes if not host_excludes or host_excludes.endswith("\n") else host_excludes + "\n"
+    return head + "# sbx（サンドボックスの中だけ）\n" + "".join(e + "\n" for e in extra)
 
 
 def render_gitconfig(name, email, excludes_path=None, gitlab_host=None):
@@ -1485,7 +1502,8 @@ def run_sandbox(args, command, tmux=False):
     try:
         (run_dir / "empty").mkdir()
         name, email = host_git_identity()
-        (run_dir / "gitignore").write_text(host_global_excludes(home), encoding="utf-8")
+        (run_dir / "gitignore").write_text(sandbox_global_excludes(host_global_excludes(home)), encoding="utf-8")
+        (run_dir / "bundle_config").write_text(BUNDLE_USER_CONFIG_TEXT, encoding="utf-8")
         (run_dir / "gitconfig").write_text(
             render_gitconfig(name, email, f"{INNER_DIR}/sock/gitignore",
                              plan.gitlab.host if plan.gitlab and gitlab_token else None), encoding="utf-8")
