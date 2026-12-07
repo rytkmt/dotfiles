@@ -23,15 +23,34 @@ class BuildArgvTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_description_file_becomes_description(self):
-        argv = g.build_argv(["mr", "create", "--title", "Draft: x yet", "--description-file", str(self.body), "--yes"], self.dir)
+        argv = g.build_argv(["mr", "create", "--title", "Draft: x yet", "--description-file", str(self.body), "--yes"], self.dir,
+                            lambda: None)
         self.assertEqual(argv, ["glab", "mr", "create", "--title", "Draft: x yet", "--yes",
                                 "--description", "# Summary\n- 本文 $(id) `x`\n"])
-        argv = g.build_argv(["issue", "update", "12", f"--description-file={self.body}"], self.dir)
+        argv = g.build_argv(["issue", "update", "12", f"--description-file={self.body}"], self.dir, lambda: None)
         self.assertEqual(argv[:4], ["glab", "issue", "update", "12"])
         self.assertEqual(argv[-2], "--description")
 
     def test_without_description_file_passes_through(self):
-        self.assertEqual(g.build_argv(["mr", "update", "5", "--title", "y"], self.dir), ["glab", "mr", "update", "5", "--title", "y"])
+        self.assertEqual(g.build_argv(["mr", "update", "5", "--title", "y"], self.dir, lambda: None),
+                         ["glab", "mr", "update", "5", "--title", "y"])
+
+    def test_repo_is_added_from_origin_unless_given(self):
+        find = lambda: "group/sub/project"
+        self.assertEqual(g.build_argv(["mr", "create", "--title", "x"], self.dir, find)[-2:], ["--repo", "group/sub/project"])
+        for given in (["--repo", "a/b"], ["-R", "a/b"], ["--repo=a/b"]):
+            argv = g.build_argv(["mr", "create", *given], self.dir, find)
+            self.assertNotIn("group/sub/project", argv, given)
+
+    def test_origin_repo_parses_https_urls_only(self):
+        cases = {"https://gitlab.example.com/group/project.git": "group/project",
+                 "https://gitlab.example.com/group/sub/project": "group/sub/project",
+                 "https://gitlab.example.com/group/project/": "group/project",
+                 "git@gitlab.example.com:group/project.git": None,
+                 "https://user:pass@gitlab.example.com/group/project.git": None,
+                 "https://gitlab.example.com/project": None, "": None}
+        for url, want in cases.items():
+            self.assertEqual(g.origin_repo(lambda u=url: u), want, url)
 
     def test_other_subcommands_are_refused(self):
         for args in (["mr", "merge", "5"], ["mr", "approve", "5"], ["api", "projects"], ["issue", "close", "3"], ["mr"], []):

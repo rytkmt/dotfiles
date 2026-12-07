@@ -13,8 +13,13 @@ Kiro は、コマンド置換（"$(cat FILE)"）を含むコマンドを、自�
   FILE: 本文。~/.kiro/outputs/ の下のファイルだけ（秘密のファイルを、本文に載せないため）
   --description-file を付けなければ、glab にそのまま渡す。--description（-d）とは一緒に使えない。
   MR の Draft の解除（mr update の --ready、-r）はできない（Kiro の MR は Draft のまま、解除はユーザーが行う）。
+  --repo（-R）がなければ、origin の URL（HTTPS）から group/project を求めて付ける。glab は、相手のリポジトリを調べた結果を
+  .git/config に書こうとし、サンドボックスの中では .git/config が読み取り専用なので、失敗するため。
+  読み取り（mr list、mr view など）は、glab を直接使う。
 """
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -40,7 +45,25 @@ def read_body(path, allowed_dir=None):
     return text
 
 
-def build_argv(args, allowed_dir=None):
+def origin_repo(runner=None):
+    """origin の URL（https://HOST/group/sub/project(.git)）から group/sub/project を返す。求められなければ None。"""
+    try:
+        url = (runner or (lambda: subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True,
+                                                 timeout=10).stdout))().strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.fullmatch(r"https://[^/@\s]+/([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+)/?", url)
+    if not m:
+        return None
+    path = m.group(1)[:-4] if m.group(1).endswith(".git") else m.group(1)
+    return path if "/" in path else None
+
+
+def has_repo_option(args):
+    return any(a in ("--repo", "-R") or a.startswith(("--repo=", "-R=")) for a in args)
+
+
+def build_argv(args, allowed_dir=None, repo_finder=origin_repo):
     """sbx-glab の引数から、glab の引数を作る。"""
     if len(args) < 2 or (args[0], args[1]) not in ALLOWED:
         raise GlabError("使えるのは mr create、mr update、issue create、issue update だけです")
@@ -63,6 +86,10 @@ def build_argv(args, allowed_dir=None):
         i += 1
     if body_file is not None:
         out += ["--description", read_body(body_file, allowed_dir)]
+    if not has_repo_option(out):
+        repo = repo_finder()
+        if repo:
+            out += ["--repo", repo]
     return ["glab", *out]
 
 
