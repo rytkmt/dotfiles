@@ -1,0 +1,11 @@
+#!/bin/sh
+# bundle の薄いラッパー。gem を書き換えるサブコマンドは、版ごとに共有する gem の置き場のロックを取って実行する
+# （同じ Ruby の版のサンドボックスが、同時に bundle install しても壊れないように）。
+self_dir=$(dirname "$0")
+real=$(PATH=$(printf '%s' "$PATH" | sed "s#^$self_dir:##") command -v bundle) || { echo "bundle がありません" >&2; exit 127; }
+case "${1:-}" in
+  install|update|add|remove|lock|cache|package|pristine|binstubs)
+    exec flock "${BUNDLE_PATH:-/opt/sbxd/bundle}/.sbxd.lock" "$real" "$@" ;;
+  *)
+    exec "$real" "$@" ;;
+esac

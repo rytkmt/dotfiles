@@ -45,11 +45,11 @@ def _bind(src, mode):
     return ["-v", f"{src}:{src}:{mode}"]
 
 
-def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, command=None):
+def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, command=None, extra=(), tty=True):
     """docker run の引数（"docker" は含まない）。worktrees の1つ目が作業ディレクトリ。"""
     if not worktrees:
         raise SbxdError("-w に、worktree を1つ以上指定してください")
-    args = ["run", "--rm", "--init", "--interactive", "--tty",
+    args = ["run", "--rm", "--init", *(["--interactive", "--tty"] if tty else []),
             "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges",
             "--read-only",
@@ -75,6 +75,7 @@ def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, comm
             raise SbxdError(f"{wt}: ディレクトリではありません")
         check_bind(src)
         args += _bind(src, "rw")
+    args += list(extra)
     args += ["--workdir", os.path.realpath(expand(worktrees[0], home)), image]
     args += list(command or [])
     return args

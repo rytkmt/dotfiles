@@ -15,6 +15,7 @@ class Config:
     secret_env: list = field(default_factory=list)   # 秘密の環境変数名（渡し方は別タスク。ここでは名前だけ持つ）
     ro: list = field(default_factory=list)           # 読み取り専用で見せるパス
     rw: list = field(default_factory=list)           # 書き込み可で見せるパス
+    bundle_cache: str = "bind"                       # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
 
 
 def config_path():
@@ -29,21 +30,26 @@ def _str_list(table, key, source, section):
 
 
 def parse_config(data, source="config"):
-    unknown = set(data) - {"env", "mounts"}
+    unknown = set(data) - {"env", "mounts", "cache"}
     if unknown:
         raise SbxdError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
-    for name in ("env", "mounts"):
+    for name in ("env", "mounts", "cache"):
         if not isinstance(data.get(name, {}), dict):
             raise SbxdError(f"{source}: [{name}] はテーブルにしてください")
-    env, mounts = data.get("env", {}), data.get("mounts", {})
-    for section, table, keys in (("env", env, {"pass", "secrets"}), ("mounts", mounts, {"ro", "rw"})):
+    env, mounts, cache = data.get("env", {}), data.get("mounts", {}), data.get("cache", {})
+    for section, table, keys in (("env", env, {"pass", "secrets"}), ("mounts", mounts, {"ro", "rw"}),
+                                 ("cache", cache, {"bundle"})):
         unknown = set(table) - keys
         if unknown:
             raise SbxdError(f"{source}: [{section}] の知らない項目です: {', '.join(sorted(unknown))}")
+    bundle_cache = cache.get("bundle", "bind")
+    if bundle_cache not in ("bind", "volume"):
+        raise SbxdError(f"{source}: [cache] bundle は、bind か volume にしてください")
     return Config(pass_env=_str_list(env, "pass", source, "env"),
                   secret_env=_str_list(env, "secrets", source, "env"),
                   ro=_str_list(mounts, "ro", source, "mounts"),
-                  rw=_str_list(mounts, "rw", source, "mounts"))
+                  rw=_str_list(mounts, "rw", source, "mounts"),
+                  bundle_cache=bundle_cache)
 
 
 def load_config(path=None):
