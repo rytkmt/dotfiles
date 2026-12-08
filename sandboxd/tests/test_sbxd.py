@@ -1,0 +1,145 @@
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from sandboxd.config import Config, SbxdError, load_config, parse_config  # noqa: E402
+from sandboxd.dockerargs import build_run_args, docker_socket_reason  # noqa: E402
+
+
+def pairs(args, flag):
+    return [args[i + 1] for i, a in enumerate(args) if a == flag]
+
+
+class ConfigTest(unittest.TestCase):
+    def test_full(self):
+        c = parse_config({"env": {"pass": ["A"], "secrets": ["B_TOKEN"]},
+                          "mounts": {"ro": ["~/.zshrc"], "rw": ["~/x"]}})
+        self.assertEqual(c, Config(["A"], ["B_TOKEN"], ["~/.zshrc"], ["~/x"]))
+
+    def test_missing_file_is_empty(self):
+        self.assertEqual(load_config("/nonexistent/config.toml"), Config())
+
+    def test_invalid(self):
+        for data in ({"foo": 1}, {"env": 1}, {"env": {"pass": "A"}}, {"mounts": {"ro": [1]}},
+                     {"mounts": {"zzz": []}}):
+            with self.subTest(data=data), self.assertRaises(SbxdError):
+                parse_config(data)
+
+    def test_bad_toml(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "c.toml"
+            p.write_text("[env\n")
+            with self.assertRaises(SbxdError):
+                load_config(p)
+
+    def test_load(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "c.toml"
+            p.write_text('[env]\npass = ["EDITOR"]\n')
+            self.assertEqual(load_config(p).pass_env, ["EDITOR"])
+
+
+class DockerSocketTest(unittest.TestCase):
+    def test_rejected(self):
+        for p in ("/var/run/docker.sock", "/run/docker.sock", "/run", "/var/run", "/", "/var",
+                  "/some/where/docker.sock"):
+            with self.subTest(p=p):
+                self.assertIsNotNone(docker_socket_reason(p))
+
+    def test_symlink_to_socket_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            link = Path(d) / "innocent"
+            os.symlink("/var/run/docker.sock", link)
+            self.assertIsNotNone(docker_socket_reason(link))
+
+    def test_allowed(self):
+        self.assertIsNone(docker_socket_reason("/home/u/.zshrc"))
+
+
+class BuildRunArgsTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.wt = os.path.realpath(self._tmp.name)
+
+    def build(self, config=None, **kw):
+        return build_run_args([self.wt], config or Config(), Path("/home/u"), kw.pop("environ", {}),
+                              1000, 1001, **kw)
+
+    def test_default_hardening(self):
+        a = self.build()
+        self.assertEqual(pairs(a, "--cap-drop"), ["ALL"])
+        self.assertEqual(pairs(a, "--security-opt"), ["no-new-privileges"])
+        self.assertIn("--read-only", a)
+        self.assertEqual(pairs(a, "--pids-limit"), ["512"])
+        self.assertEqual(pairs(a, "--user"), ["1000:1001"])
+        self.assertIn("--rm", a)
+        self.assertNotIn("--privileged", a)
+
+    def test_worktree_bound_rw_and_workdir(self):
+        a = self.build()
+        self.assertIn(f"{self.wt}:{self.wt}:rw", pairs(a, "-v"))
+        self.assertEqual(pairs(a, "--workdir"), [self.wt])
+
+    def test_config_mounts_expand_home(self):
+        a = self.build(Config(ro=["~/.zshrc"], rw=["~/out"]))
+        self.assertIn("/home/u/.zshrc:/home/u/.zshrc:ro", pairs(a, "-v"))
+        self.assertIn("/home/u/out:/home/u/out:rw", pairs(a, "-v"))
+
+    def test_pass_env_only_when_set(self):
+        a = self.build(Config(pass_env=["EDITOR", "UNSET"]), environ={"EDITOR": "nvim"})
+        self.assertIn("EDITOR=nvim", pairs(a, "--env"))
+        self.assertFalse([e for e in pairs(a, "--env") if e.startswith("UNSET")])
+
+    def test_secret_values_not_in_args(self):
+        a = self.build(Config(secret_env=["TOKEN"]), environ={"TOKEN": "s3cret"})
+        self.assertFalse([x for x in a if "s3cret" in x])
+
+    def test_docker_socket_bind_refused(self):
+        for cfg in (Config(rw=["/var/run/docker.sock"]), Config(ro=["/run"])):
+            with self.subTest(cfg=cfg), self.assertRaises(SbxdError):
+                self.build(cfg)
+
+    def test_no_worktree_or_missing_dir(self):
+        with self.assertRaises(SbxdError):
+            build_run_args([], Config(), Path("/home/u"), {}, 1, 1)
+        with self.assertRaises(SbxdError):
+            build_run_args(["/nonexistent/wt"], Config(), Path("/home/u"), {}, 1, 1)
+
+    def test_command_after_image(self):
+        a = self.build(command=["echo", "hi"])
+        self.assertEqual(a[-3:], ["sbxd:latest", "echo", "hi"][-3:])
+
+
+class CliTest(unittest.TestCase):
+    def test_dry_run(self):
+        import subprocess
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as d:
+            env = {**os.environ, "SBXD_CONFIG": str(Path(d) / "none.toml")}
+            r = subprocess.run([sys.executable, str(root / "bin" / "sbxd"), "-w", d, "--dry-run"],
+                               capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(r.stdout.startswith("docker run "))
+            self.assertIn("--cap-drop ALL", r.stdout)
+
+    def test_docker_socket_refused(self):
+        import subprocess
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "c.toml"
+            cfg.write_text('[mounts]\nrw = ["/var/run/docker.sock"]\n')
+            env = {**os.environ, "SBXD_CONFIG": str(cfg)}
+            r = subprocess.run([sys.executable, str(root / "bin" / "sbxd"), "-w", d, "--dry-run"],
+                               capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("docker", r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

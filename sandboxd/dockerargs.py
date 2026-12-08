@@ -1,0 +1,80 @@
+"""docker run の引数の組み立て。標準の守りを必ず付け、Docker のソケットのバインドは拒否する。"""
+import os
+from pathlib import Path
+
+from .config import SbxdError
+
+IMAGE = "sbxd:latest"          # ハッシュ付きのタグは、sbxd build（別タスク）で決める
+PIDS_LIMIT = 512
+CONTAINER_HOME = "/home/sbxd"
+
+# Docker のソケットの場所。これ自体と、これを含むディレクトリのバインドを拒否する。
+DOCKER_SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")
+
+
+def expand(path, home):
+    p = str(path)
+    if p == "~":
+        return str(home)
+    if p.startswith("~/"):
+        return str(Path(home) / p[2:])
+    return p
+
+
+def docker_socket_reason(path):
+    """path（と、リンクの実体）が、Docker のソケットを見せるものなら、その理由。問題なければ None。"""
+    candidates = {os.path.normpath(str(path))}
+    candidates.add(os.path.realpath(str(path)))
+    sockets = set(DOCKER_SOCKETS) | {os.path.realpath(s) for s in DOCKER_SOCKETS}
+    for c in candidates:
+        if os.path.basename(c) == "docker.sock":
+            return f"{path}: Docker のソケットは見せられません"
+        for s in sockets:
+            if s == c or s.startswith(c.rstrip("/") + "/"):
+                return f"{path}: Docker のソケット（{s}）を含むため、見せられません"
+    return None
+
+
+def check_bind(path):
+    reason = docker_socket_reason(path)
+    if reason:
+        raise SbxdError(reason)
+
+
+def _bind(src, mode):
+    return ["-v", f"{src}:{src}:{mode}"]
+
+
+def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, command=None):
+    """docker run の引数（"docker" は含まない）。worktrees の1つ目が作業ディレクトリ。"""
+    if not worktrees:
+        raise SbxdError("-w に、worktree を1つ以上指定してください")
+    args = ["run", "--rm", "--init", "--interactive", "--tty",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges",
+            "--read-only",
+            "--pids-limit", str(PIDS_LIMIT),
+            "--user", f"{uid}:{gid}",
+            "--tmpfs", "/tmp",
+            "--env", f"HOME={CONTAINER_HOME}",
+            "--tmpfs", f"{CONTAINER_HOME}:uid={uid},gid={gid},mode=0700"]
+    for name in config.pass_env:
+        if name in environ:
+            args += ["--env", f"{name}={environ[name]}"]
+    for raw in config.ro:
+        src = expand(raw, home)
+        check_bind(src)
+        args += _bind(src, "ro")
+    for raw in config.rw:
+        src = expand(raw, home)
+        check_bind(src)
+        args += _bind(src, "rw")
+    for wt in worktrees:
+        src = os.path.realpath(expand(wt, home))
+        if not os.path.isdir(src):
+            raise SbxdError(f"{wt}: ディレクトリではありません")
+        check_bind(src)
+        args += _bind(src, "rw")
+    args += ["--workdir", os.path.realpath(expand(worktrees[0], home)), image]
+    args += list(command or [])
+    return args
