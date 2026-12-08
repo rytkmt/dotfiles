@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 from .config import SbxdError
+from .gitprotect import git_mount_args
 
 IMAGE = "sbxd:latest"          # ハッシュ付きのタグは、sbxd build（別タスク）で決める
 PIDS_LIMIT = 512
@@ -75,6 +76,7 @@ def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, comm
             raise SbxdError(f"{wt}: ディレクトリではありません")
         check_bind(src)
         args += _bind(src, "rw")
+    args += git_mount_args([os.path.realpath(expand(wt, home)) for wt in worktrees])
     args += list(extra)
     args += ["--workdir", os.path.realpath(expand(worktrees[0], home)), image]
     args += list(command or [])
