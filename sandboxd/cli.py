@@ -11,7 +11,7 @@ from pathlib import Path
 from .build import ensure_image, image_tag
 from .config import SbxdError, load_config
 from .dockerargs import build_run_args, expand, path_env
-from . import credentials, database, links, network
+from . import agents, credentials, database, links, network
 from .ruby import cache_root, detect_version, prepare, ruby_bin_dir, ruby_run_args
 
 
@@ -89,6 +89,8 @@ def run(args, environ=None, home=None):
     worktrees = [os.path.realpath(w) for w in args.worktree]
 
     extra = network.sandbox_args(net) + credentials.run_args(run_dir, config.gitlab_host)
+    agent = agents.get(config.agent_name)
+    extra += agent.run_args(environ, home, config.agent_settings, warn=warn)
     path_dirs = []
     version = detect_version(worktrees[0]) if worktrees and Path(worktrees[0]).is_dir() else None
     if version:
@@ -130,6 +132,7 @@ def run(args, environ=None, home=None):
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
     net_started = None
     try:
+        agent.prepare(environ, home, config.agent_settings, warn=warn)
         credentials.create_run_dir(session, environ)
         credentials.materialize(run_dir, config, environ, home, warn=warn)
         if db_relay:

@@ -31,6 +31,8 @@ class Config:
     gitlab_host: str = None                          # glab と git（HTTPS）で使う GitLab のホスト名（会社固有の値。設定ファイルにだけ書く）
     gitlab_token_env: str = "GITLAB_TOKEN"           # 専用のトークンファイルがないときに、トークンを取るホストの環境変数名
     db: DbConfig = None
+    agent_name: str = None                           # コンテナの中で動かす AI エージェント（既定は kiro）
+    agent_settings: dict = field(default_factory=dict)   # [agent] の name 以外（エージェントごとに解釈する）
     link_exclude: list = field(default_factory=list)     # 見せないリンクのキーワード（production と staging は常に除外）
     bundle_cache: str = "bind"                       # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
 
@@ -76,10 +78,10 @@ def parse_db(table, source):
 
 
 def parse_config(data, source="config"):
-    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links"}
+    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent"}
     if unknown:
         raise SbxdError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
-    for name in ("env", "mounts", "cache", "gitlab", "db", "links"):
+    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent"):
         if not isinstance(data.get(name, {}), dict):
             raise SbxdError(f"{source}: [{name}] はテーブルにしてください")
     env, mounts, cache = data.get("env", {}), data.get("mounts", {}), data.get("cache", {})
@@ -99,12 +101,19 @@ def parse_config(data, source="config"):
         raise SbxdError(f"{source}: [gitlab] host は、ホスト名（gitlab.example.com など）にしてください")
     if not (isinstance(token_env, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token_env)):
         raise SbxdError(f"{source}: [gitlab] token_env は、環境変数の名前にしてください")
+    agent = dict(data.get("agent", {}))
+    agent_name = agent.pop("name", None)
+    if agent_name is not None and not (isinstance(agent_name, str) and agent_name):
+        raise SbxdError(f"{source}: [agent] name は、文字列にしてください")
+    from . import agents                                  # 循環 import を避ける（agents が config を使う）
+    agents.get(agent_name).check_settings(agent, source)
     return Config(pass_env=_str_list(env, "pass", source, "env"),
                   secret_env=_str_list(env, "secrets", source, "env"),
                   ro=_str_list(mounts, "ro", source, "mounts"),
                   rw=_str_list(mounts, "rw", source, "mounts"),
                   db=parse_db(db_table, source) if "db" in data else None,
                   link_exclude=_str_list(links, "exclude", source, "links"),
+                  agent_name=agent_name, agent_settings=agent,
                   gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache)
 
 

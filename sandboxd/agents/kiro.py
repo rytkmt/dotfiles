@@ -1,0 +1,149 @@
+"""Kiro（kiro-cli）。
+
+- 認証: ホストの kiro-cli のデータ（data.sqlite3）を読み取り専用で開き、認証に関わる行だけを、sbxd 専用の
+  ~/.local/share/sbxd/kiro-cli/data.sqlite3 へ、起動のたびにコピーする（ログインの作業なしで起動するため）。
+  ホストのファイルには書き込まない。会話の記録（conversations、conversations_v2、history）はコピーしない。
+  sbxd 専用の置き場を、コンテナの ~/.local/share/kiro-cli に書き込み可で見せる（ホストの置き場は見せない）。
+- steering、skills、vendor_skills、agent（sandbox-d）、UI のテーマは、ホストの実体を、読み取り専用で見せる。
+  ホストの ~/.kiro 全体は見せない（settings/cli.json、mcp.json、hooks などは渡さない）。
+- コンテナの ~/.kiro は、sbxd 専用の ~/.local/share/sbxd/kiro を書き込み可で見せる（会話の記録、settings/cli.json
+  のロックなど、Kiro が書くものは、ここに残る）。その上に、上の読み取り専用のものを重ねる。
+
+設定（[agent] の中。どれも省略できる）:
+    host_data = "~/.local/share/kiro-cli"   # ホストの kiro-cli のデータの場所（Mac は ~/Library/Application Support/kiro-cli）
+"""
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+from ..config import SbxdError
+
+AGENT = "sandbox-d"
+RO_ITEMS = ("steering", "skills")                                 # なければ警告する
+RO_OPTIONAL = ("vendor_skills", f"agents/{AGENT}.json", "settings/kiro_cli_theme.json")
+DB_NAME = "data.sqlite3"
+# コピーする行。auth_kv は全部（トークンとクライアント登録）、state は認証とプロファイルに関わるものだけ。
+STATE_KEYS = ("api.codewhisperer.profile", "auth.idc.region", "auth.idc.start-url")
+# sbxd 専用のファイルを初めて作るときに、行もコピーする表（スキーマの版の記録。ないと kiro-cli が作り直そうとする）
+SCHEMA_TABLES = ("migrations",)
+SETTINGS_KEYS = {"host_data"}
+
+
+def check_settings(settings, source="config"):
+    unknown = set(settings) - SETTINGS_KEYS
+    if unknown:
+        raise SbxdError(f"{source}: [agent] の知らない項目です（kiro）: {', '.join(sorted(unknown))}")
+    value = settings.get("host_data")
+    if value is not None and not (isinstance(value, str) and value.startswith(("/", "~/"))):
+        raise SbxdError(f"{source}: [agent] host_data は、/ か ~/ で始まるパスにしてください")
+
+
+def default_host_data(home):
+    if sys.platform == "darwin":
+        return Path(home) / "Library/Application Support/kiro-cli"
+    return Path(home) / ".local/share/kiro-cli"
+
+
+def host_data_dir(settings, home):
+    value = settings.get("host_data")
+    if value:
+        return Path(home) / value[2:] if value.startswith("~/") else Path(value)
+    return default_host_data(home)
+
+
+def data_root(environ, home):
+    """sbxd が持つ、作り直せないデータの置き場（~/.local/share/sbxd）。"""
+    return Path(environ.get("XDG_DATA_HOME") or Path(home) / ".local/share") / "sbxd"
+
+
+def _connect_ro(path):
+    return sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+
+
+def sync_auth(host_db, sbxd_db):
+    """ホストの認証の行を、sbxd 専用のファイルへコピーする。コピーしたら True、ホストに認証がなければ False。"""
+    host_db, sbxd_db = Path(host_db), Path(sbxd_db)
+    if not host_db.is_file():
+        return False
+    src = _connect_ro(host_db)
+    try:
+        auth = src.execute("select key, value from auth_kv").fetchall()
+        if not auth:
+            return False
+        marks = ",".join("?" * len(STATE_KEYS))
+        state = src.execute(f"select key, value from state where key in ({marks})", STATE_KEYS).fetchall()
+        fresh = not sbxd_db.exists()
+        if fresh:
+            schema = src.execute("select type, name, sql from sqlite_master where sql is not null").fetchall()
+            schema_rows = {t: (src.execute(f'select * from "{t}"').fetchall(),
+                               [c[1] for c in src.execute(f'pragma table_info("{t}")')])
+                           for t in SCHEMA_TABLES if any(n == t for _, n, _ in schema)}
+    except sqlite3.Error as e:
+        raise SbxdError(f"{host_db}: Kiro のデータを読めません（{e}）")
+    finally:
+        src.close()
+
+    if fresh:
+        sbxd_db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.close(os.open(sbxd_db, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    dst = sqlite3.connect(sbxd_db, timeout=10)
+    try:
+        with dst:
+            if fresh:
+                for kind, _name, sql in sorted(schema, key=lambda r: r[0] != "table"):   # 表を先に、索引を後に
+                    dst.execute(sql)
+                for table, (rows, cols) in schema_rows.items():
+                    names = ",".join(f'"{c}"' for c in cols)
+                    dst.executemany(f'insert into "{table}" ({names}) values ({",".join("?" * len(cols))})', rows)
+            dst.execute("delete from auth_kv")                 # ホストでログインし直したときに、古い行を残さない
+            dst.executemany("insert into auth_kv (key, value) values (?, ?)", auth)
+            dst.executemany("insert or replace into state (key, value) values (?, ?)", state)
+    except sqlite3.Error as e:
+        raise SbxdError(f"{sbxd_db}: Kiro の認証を書き込めません（{e}）")
+    finally:
+        dst.close()
+    os.chmod(sbxd_db, 0o600)
+    return True
+
+
+def prepare(environ, home, settings, warn=lambda msg: None):
+    """置き場を作り（docker に作らせると root のものになる）、ホストの認証を取り込む。"""
+    root = data_root(environ, home)
+    for d in (root / "kiro-cli", root / "kiro"):
+        d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # 重ねる先（マウントポイント）を、先に作っておく（docker に作らせると、ホストに root のものが残る）
+    for rel in (*RO_ITEMS, *RO_OPTIONAL):
+        src = Path(home) / ".kiro" / rel
+        if not src.exists():
+            continue
+        point = root / "kiro" / rel
+        point.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if src.is_dir():
+            point.mkdir(mode=0o700, exist_ok=True)
+        elif not point.exists():
+            point.touch(mode=0o600)
+    host_db = host_data_dir(settings, home) / DB_NAME
+    if not sync_auth(host_db, root / "kiro-cli" / DB_NAME):
+        warn(f"ホストの Kiro の認証がありません（{host_db}）。ホストでログインするか、中で kiro-cli login してください")
+
+
+def run_args(environ, home, settings, warn=lambda msg: None):
+    """docker run の引数。ホストの kiro-cli のデータの置き場は含めない。"""
+    home = Path(home)
+    root = data_root(environ, home)
+    args = ["-v", f"{root / 'kiro-cli'}:{home / '.local/share/kiro-cli'}:rw",
+            "-v", f"{root / 'kiro'}:{home / '.kiro'}:rw"]
+    for rel in (*RO_ITEMS, *RO_OPTIONAL):
+        src = home / ".kiro" / rel
+        if src.exists():
+            args += ["-v", f"{os.path.realpath(src)}:{src}:ro"]      # リンクは、実体を見せる
+        elif rel in RO_ITEMS:
+            warn(f"~/.kiro/{rel} が見つかりません（Kiro に渡しません）")
+        elif rel.startswith("agents/"):
+            warn(f"~/.kiro/{rel} が見つかりません（sandbox-d の agent は、dotfiles-private から作ります）")
+    return args
+
+
+def command(extra_args=()):
+    return ["kiro-cli", "chat", "--agent", AGENT, *extra_args]

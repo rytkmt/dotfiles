@@ -10,7 +10,6 @@ SHIMS_DIR = "/opt/sbxd/shims"
 
 IMAGE = "sbxd:latest"          # ハッシュ付きのタグは、sbxd build（別タスク）で決める
 PIDS_LIMIT = 512
-CONTAINER_HOME = "/home/sbxd"
 
 # Docker のソケットの場所。これ自体と、これを含むディレクトリのバインドを拒否する。
 DOCKER_SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")
@@ -68,9 +67,9 @@ def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, comm
             "--pids-limit", str(PIDS_LIMIT),
             "--user", f"{uid}:{gid}",
             "--tmpfs", "/tmp",
-            "--env", f"HOME={CONTAINER_HOME}",
+            "--env", f"HOME={home}",       # ホストと同じパス（steering や設定の ~/... が、同じ場所を指す）。中身は空の tmpfs
             "--env", "LANG=C.UTF-8",       # ロケールがないと、Ruby などが US-ASCII で読む（日本語を含むファイルで失敗する）
-            "--tmpfs", f"{CONTAINER_HOME}:uid={uid},gid={gid},mode=0700",
+            "--tmpfs", f"{home}:uid={uid},gid={gid},mode=0700",
             "-v", f"{SHIMS_SRC}:{SHIMS_DIR}:ro"]
     for name in config.pass_env:
         if name in environ:
