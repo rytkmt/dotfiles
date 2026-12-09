@@ -33,6 +33,10 @@ def names(session):
     return f"sbxd-{session}", f"sbxd-proxy-{session}"
 
 
+def box_name(session):
+    return f"sbxd-box-{session}"
+
+
 def config_dir(environ=None, home=None):
     import os
     environ = os.environ if environ is None else environ
@@ -75,7 +79,7 @@ def proxy_connect_args(net):
 def sandbox_args(net):
     """サンドボックスの docker run の引数（ネットワークとプロキシの環境変数）。"""
     url = f"http://{net.proxy}:{PROXY_PORT}"
-    return ["--network", net.network,
+    return ["--network", net.network, "--name", box_name(net.session), "--label", f"{LABEL}={net.session}",
             "--env", f"HTTPS_PROXY={url}", "--env", f"https_proxy={url}",
             "--env", f"HTTP_PROXY={url}", "--env", f"http_proxy={url}",
             "--env", "NO_PROXY=localhost,127.0.0.1", "--env", "no_proxy=localhost,127.0.0.1"]
@@ -123,6 +127,7 @@ def save_log(net, path):
 
 
 def stop(net):
-    """プロキシのコンテナとネットワークを消す（なくてもエラーにしない）。"""
+    """サンドボックスとプロキシのコンテナ、ネットワークを消す（なくてもエラーにしない）。"""
+    _docker("rm", "--force", box_name(net.session), check=False)     # シグナルで終わったときは、まだ動いている
     _docker("rm", "--force", net.proxy, check=False)
     _docker("network", "rm", net.network, check=False)

@@ -11,11 +11,10 @@ import subprocess
 from pathlib import Path
 
 from .config import SbxdError
+from .dockerargs import SHIMS_DIR
 
 RUBIES_DIR = "/opt/rbenv-src/versions"   # コンテナ内。ビルド時と実行時で同じパスにする（Ruby が接頭辞を覚えているため）。RBENV_ROOT の versions にあたる
 BUNDLE_DIR = "/opt/sbxd/bundle"
-SHIMS_DIR = "/opt/sbxd/shims"
-SHIMS_SRC = Path(__file__).resolve().parent / "shims"
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(-[A-Za-z0-9.]+)?$")
 
 
@@ -62,7 +61,6 @@ def ruby_run_args(version, cache, bundle_mode="bind"):
     path = f"{SHIMS_DIR}:{RUBIES_DIR}/{version}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     return ["-v", f"{cache / 'rbenv/versions' / version}:{RUBIES_DIR}/{version}:ro",
             "-v", f"{bundle_src}:{BUNDLE_DIR}:rw",
-            "-v", f"{SHIMS_SRC}:{SHIMS_DIR}:ro",
             "--env", f"PATH={path}",
             "--env", f"BUNDLE_PATH={BUNDLE_DIR}",
             "--env", "BUNDLE_APP_CONFIG=/tmp/.bundle",

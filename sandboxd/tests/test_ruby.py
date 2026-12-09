@@ -7,7 +7,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from sandboxd import ruby  # noqa: E402
+from sandboxd import dockerargs, ruby  # noqa: E402
 from sandboxd.config import SbxdError, parse_config  # noqa: E402
 
 
@@ -84,7 +84,7 @@ class PrepareArgsTest(unittest.TestCase):
 
 class BundleShimTest(unittest.TestCase):
     def test_shim_is_executable_and_locks_mutations(self):
-        shim = ruby.SHIMS_SRC / "bundle"
+        shim = dockerargs.SHIMS_SRC / "bundle"
         self.assertTrue(os.access(shim, os.X_OK))
         text = shim.read_text()
         self.assertIn("flock", text)

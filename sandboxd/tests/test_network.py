@@ -47,12 +47,26 @@ class NetworkArgsTest(unittest.TestCase):
     def test_sandbox_args(self):
         a = network.sandbox_args(self.net)
         self.assertEqual(pairs(a, "--network"), ["sbxd-ab12"])
+        self.assertEqual(pairs(a, "--name"), ["sbxd-box-ab12"])
+        self.assertEqual(pairs(a, "--label"), ["sbxd.session=ab12"])
         env = pairs(a, "--env")
         self.assertIn("HTTPS_PROXY=http://sbxd-proxy-ab12:3128", env)
         self.assertIn("https_proxy=http://sbxd-proxy-ab12:3128", env)
 
     def test_sessions_are_unique(self):
         self.assertEqual(len({network.new_session() for _ in range(50)}), 50)
+
+
+class StopTest(unittest.TestCase):
+    def test_stop_removes_box_proxy_and_network_in_order(self):
+        from unittest import mock
+        calls = []
+        net = network.Net("ab12", *network.names("ab12"))
+        with mock.patch.object(network.subprocess, "run", lambda cmd, **_: calls.append(cmd) or mock.Mock(returncode=0)):
+            network.stop(net)
+        self.assertEqual(calls, [["docker", "rm", "--force", "sbxd-box-ab12"],
+                                 ["docker", "rm", "--force", "sbxd-proxy-ab12"],
+                                 ["docker", "network", "rm", "sbxd-ab12"]])
 
 
 class AllowlistTest(unittest.TestCase):

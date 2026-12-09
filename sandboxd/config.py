@@ -1,5 +1,6 @@
 """sbxd の設定ファイル（~/.config/sbxd/config.toml）の読み込み。sbx のコードは import しない。"""
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,6 +16,8 @@ class Config:
     secret_env: list = field(default_factory=list)   # 秘密の環境変数名（渡し方は別タスク。ここでは名前だけ持つ）
     ro: list = field(default_factory=list)           # 読み取り専用で見せるパス
     rw: list = field(default_factory=list)           # 書き込み可で見せるパス
+    gitlab_host: str = None                          # glab と git（HTTPS）で使う GitLab のホスト名（会社固有の値。設定ファイルにだけ書く）
+    gitlab_token_env: str = "GITLAB_TOKEN"           # 専用のトークンファイルがないときに、トークンを取るホストの環境変数名
     bundle_cache: str = "bind"                       # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
 
 
@@ -30,26 +33,32 @@ def _str_list(table, key, source, section):
 
 
 def parse_config(data, source="config"):
-    unknown = set(data) - {"env", "mounts", "cache"}
+    unknown = set(data) - {"env", "mounts", "cache", "gitlab"}
     if unknown:
         raise SbxdError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
-    for name in ("env", "mounts", "cache"):
+    for name in ("env", "mounts", "cache", "gitlab"):
         if not isinstance(data.get(name, {}), dict):
             raise SbxdError(f"{source}: [{name}] はテーブルにしてください")
     env, mounts, cache = data.get("env", {}), data.get("mounts", {}), data.get("cache", {})
+    gitlab = data.get("gitlab", {})
     for section, table, keys in (("env", env, {"pass", "secrets"}), ("mounts", mounts, {"ro", "rw"}),
-                                 ("cache", cache, {"bundle"})):
+                                 ("cache", cache, {"bundle"}), ("gitlab", gitlab, {"host", "token_env"})):
         unknown = set(table) - keys
         if unknown:
             raise SbxdError(f"{source}: [{section}] の知らない項目です: {', '.join(sorted(unknown))}")
     bundle_cache = cache.get("bundle", "bind")
     if bundle_cache not in ("bind", "volume"):
         raise SbxdError(f"{source}: [cache] bundle は、bind か volume にしてください")
+    host, token_env = gitlab.get("host"), gitlab.get("token_env", "GITLAB_TOKEN")
+    if "host" in gitlab and not (isinstance(host, str) and re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", host)):
+        raise SbxdError(f"{source}: [gitlab] host は、ホスト名（gitlab.example.com など）にしてください")
+    if not (isinstance(token_env, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token_env)):
+        raise SbxdError(f"{source}: [gitlab] token_env は、環境変数の名前にしてください")
     return Config(pass_env=_str_list(env, "pass", source, "env"),
                   secret_env=_str_list(env, "secrets", source, "env"),
                   ro=_str_list(mounts, "ro", source, "mounts"),
                   rw=_str_list(mounts, "rw", source, "mounts"),
-                  bundle_cache=bundle_cache)
+                  gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache)
 
 
 def load_config(path=None):

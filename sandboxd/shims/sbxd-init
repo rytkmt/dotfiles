@@ -1,0 +1,8 @@
+#!/bin/sh
+# コンテナの起動ラッパー。/run/sbxd/secrets/ の一時ファイルを環境変数にして、本体（引数）を exec する。
+# 秘密を docker run の -e や --env-file で渡さないための仕組み（docker inspect と ps に値が出ない）。
+for f in /run/sbxd/secrets/*; do
+  [ -f "$f" ] || continue
+  export "${f##*/}=$(cat "$f")"
+done
+exec "$@"

@@ -10,7 +10,7 @@ from pathlib import Path
 from .build import ensure_image, image_tag
 from .config import SbxdError, load_config
 from .dockerargs import build_run_args
-from . import network
+from . import credentials, network
 from .ruby import cache_root, detect_version, prepare, ruby_run_args
 
 
@@ -65,7 +65,8 @@ def run(args, environ=None, home=None):
     allowlist = network.ensure_allowlist(network.config_dir(environ, home), home / ".config/sbx/allowlist.txt")
     session = network.new_session()
     net = network.Net(session, *network.names(session))
-    extra = network.sandbox_args(net)
+    run_dir = credentials.run_dir_path(session, environ)
+    extra = network.sandbox_args(net) + credentials.run_args(run_dir, config.gitlab_host)
     version = detect_version(args.worktree[0]) if args.worktree and Path(args.worktree[0]).is_dir() else None
     if version:
         extra += ruby_run_args(version, cache_root(environ), config.bundle_cache)
@@ -80,12 +81,18 @@ def run(args, environ=None, home=None):
         return 0
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
-    net = network.start(net.session, image, args.mode, allowlist, uid, gid)
+    net_started = None
     try:
+        credentials.create_run_dir(session, environ)
+        credentials.materialize(run_dir, config, environ, home,
+                                warn=lambda m: print(f"sbxd: {m}", file=sys.stderr))
+        net_started = network.start(session, image, args.mode, allowlist, uid, gid)
         return subprocess.call(["docker", *docker_args])
     finally:
-        network.save_log(net, Path(environ.get("XDG_STATE_HOME") or home / ".local/state") / "sbxd/proxy.log")
-        network.stop(net)
+        credentials.remove_run_dir(run_dir)      # 秘密の削除を最優先にする
+        if net_started:
+            network.save_log(net_started, Path(environ.get("XDG_STATE_HOME") or home / ".local/state") / "sbxd/proxy.log")
+            network.stop(net_started)
 
 
 def main(argv=None):
