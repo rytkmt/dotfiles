@@ -46,6 +46,7 @@
     - { src: kiro/agents/default.json,      dest: .kiro/agents/default.json }
     - { src: kiro/agents/lightweight.json,  dest: .kiro/agents/lightweight.json }
     - { src: kiro/agents/sandbox.json,      dest: .kiro/agents/sandbox.json }
+    - { src: kiro/agents/sandbox-d.json,    dest: .kiro/agents/sandbox-d.json }
     - { src: kiro/settings/mcp.json,        dest: .kiro/settings/mcp.json }
     - { src: kiro/settings/cli.json,        dest: .kiro/settings/cli.json }
     - { src: kiro/settings/kiro_cli_theme.json, dest: .kiro/settings/kiro_cli_theme.json }
