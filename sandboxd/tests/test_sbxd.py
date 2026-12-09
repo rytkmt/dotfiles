@@ -121,12 +121,15 @@ class CliTest(unittest.TestCase):
         import subprocess
         root = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as d:
-            env = {**os.environ, "SBXD_CONFIG": str(Path(d) / "none.toml")}
+            (Path(d) / "allowlist.txt").write_text("example.com\n")
+            env = {**os.environ, "SBXD_CONFIG": str(Path(d) / "none.toml"), "SBXD_CONFIG_DIR": d}
             r = subprocess.run([sys.executable, str(root / "bin" / "sbxd"), "-w", d, "--dry-run"],
                                capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertTrue(r.stdout.startswith("docker run "))
+            self.assertTrue(r.stdout.startswith("docker network create --internal "))
+            self.assertEqual(len(r.stdout.strip().splitlines()), 4)     # network create / proxy run / network connect / 本体
             self.assertIn("--cap-drop ALL", r.stdout)
+            self.assertIn("docker network create --internal", r.stdout)
 
     def test_docker_socket_refused(self):
         import subprocess
@@ -134,7 +137,8 @@ class CliTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             cfg = Path(d) / "c.toml"
             cfg.write_text('[mounts]\nrw = ["/var/run/docker.sock"]\n')
-            env = {**os.environ, "SBXD_CONFIG": str(cfg)}
+            (Path(d) / "allowlist.txt").write_text("example.com\n")
+            env = {**os.environ, "SBXD_CONFIG": str(cfg), "SBXD_CONFIG_DIR": d}
             r = subprocess.run([sys.executable, str(root / "bin" / "sbxd"), "-w", d, "--dry-run"],
                                capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 2)
