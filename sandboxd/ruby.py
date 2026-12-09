@@ -11,7 +11,6 @@ import subprocess
 from pathlib import Path
 
 from .config import SbxdError
-from .dockerargs import SHIMS_DIR
 
 RUBIES_DIR = "/opt/rbenv-src/versions"   # コンテナ内。ビルド時と実行時で同じパスにする（Ruby が接頭辞を覚えているため）。RBENV_ROOT の versions にあたる
 BUNDLE_DIR = "/opt/sbxd/bundle"
@@ -46,6 +45,11 @@ def ruby_installed(version, cache):
     return (Path(cache) / "rbenv/versions" / version / "bin/ruby").is_file()
 
 
+def ruby_bin_dir(version):
+    """コンテナ内の、Ruby の bin。PATH に直接入れる（読み取り専用ルートなので、shims は作れない）。"""
+    return f"{RUBIES_DIR}/{check_version(version)}/bin"
+
+
 def ruby_run_args(version, cache, bundle_mode="bind"):
     """実行時の docker run の引数（Ruby の読み取り専用バインド、gem の置き場、PATH など）。"""
     check_version(version)
@@ -58,10 +62,8 @@ def ruby_run_args(version, cache, bundle_mode="bind"):
         bundle = cache / "bundle" / version
         bundle.mkdir(parents=True, exist_ok=True)     # docker に作らせると root のものになる
         bundle_src = str(bundle)
-    path = f"{SHIMS_DIR}:{RUBIES_DIR}/{version}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     return ["-v", f"{cache / 'rbenv/versions' / version}:{RUBIES_DIR}/{version}:ro",
             "-v", f"{bundle_src}:{BUNDLE_DIR}:rw",
-            "--env", f"PATH={path}",
             "--env", f"BUNDLE_PATH={BUNDLE_DIR}",
             "--env", "BUNDLE_APP_CONFIG=/tmp/.bundle",
             "--env", "BUNDLE_USER_HOME=/tmp/.bundle-user"]

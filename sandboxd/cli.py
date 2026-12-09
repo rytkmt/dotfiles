@@ -2,6 +2,7 @@
 import argparse
 import os
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -9,9 +10,9 @@ from pathlib import Path
 
 from .build import ensure_image, image_tag
 from .config import SbxdError, load_config
-from .dockerargs import build_run_args
-from . import credentials, network
-from .ruby import cache_root, detect_version, prepare, ruby_run_args
+from .dockerargs import build_run_args, path_env
+from . import credentials, database, network
+from .ruby import cache_root, detect_version, prepare, ruby_bin_dir, ruby_run_args
 
 
 def parse_args(argv):
@@ -51,11 +52,30 @@ def run_build(args):
     return 0
 
 
+REPO_BIN = Path(__file__).resolve().parents[1] / "bin"
+EXPOSED_DIR = "/opt/sbxd/bin"
+EXPOSED_REPO_BINS = ("pspe",)
+EXPOSED_HOST_BINS = ("slotlock", "slotlock-herdr")     # pspe が使う（ホストの実行ファイルを、読み取り専用で見せる）
+
+
+def exposed_bin_args():
+    """DB を使うときに、コンテナの PATH に出すコマンド（pspe と、それが使う slotlock）。"""
+    args = []
+    for name in EXPOSED_REPO_BINS:
+        args += ["-v", f"{REPO_BIN / name}:{EXPOSED_DIR}/{name}:ro"]
+    for name in EXPOSED_HOST_BINS:
+        found = shutil.which(name)
+        if found:
+            args += ["-v", f"{os.path.realpath(found)}:{EXPOSED_DIR}/{name}:ro"]
+    return args
+
+
 def run(args, environ=None, home=None):
     environ = os.environ if environ is None else environ
     home = Path(home or Path.home())
     config = load_config()
     uid, gid = os.getuid(), os.getgid()
+    warn = lambda m: print(f"sbxd: {m}", file=sys.stderr)    # noqa: E731
     if args.dry_run:
         image = image_tag()
     else:
@@ -66,17 +86,41 @@ def run(args, environ=None, home=None):
     session = network.new_session()
     net = network.Net(session, *network.names(session))
     run_dir = credentials.run_dir_path(session, environ)
+    worktrees = [os.path.realpath(w) for w in args.worktree]
+
     extra = network.sandbox_args(net) + credentials.run_args(run_dir, config.gitlab_host)
-    version = detect_version(args.worktree[0]) if args.worktree and Path(args.worktree[0]).is_dir() else None
+    path_dirs = []
+    version = detect_version(worktrees[0]) if worktrees and Path(worktrees[0]).is_dir() else None
     if version:
         extra += ruby_run_args(version, cache_root(environ), config.bundle_cache)
+        path_dirs.append(ruby_bin_dir(version))
+    db_relay = db_user = db_password = targets = None
+    if config.db and worktrees:
+        cred_path = database.credentials_path(environ, home)
+        try:
+            if not args.dry_run:
+                cred_path = database.ensure_credentials(cred_path, home / ".config/sbx/db.toml")
+            db_user, db_password = database.load_credentials(cred_path)
+        except SbxdError:
+            if not args.dry_run:
+                raise
+            db_user = "<専用ロール>"
+        targets = database.find_targets(worktrees, config.db.settings_files) if config.db.settings_files else []
+        slots = database.slot_dir(environ, home)
+        extra += database.sandbox_args(session, config.db, worktrees[0], slots)
+        extra += database.override_mount_args(run_dir, targets) + exposed_bin_args()
+        path_dirs.append(EXPOSED_DIR)
+        db_relay = database.relay_run_args(net.network, session, image, config.db, db_user, uid, gid)
+    extra += ["--env", f"PATH={path_env(*path_dirs)}"]
     docker_args = build_run_args(args.worktree, config, home, environ, uid, gid,
                                  image=image, command=args.command, extra=extra,
                                  tty=args.dry_run or sys.stdin.isatty())
     if args.dry_run:
-        for cmd in (network.network_create_args(net),
-                    network.proxy_run_args(net, image, args.mode, allowlist, uid, gid),
-                    network.proxy_connect_args(net), docker_args):
+        cmds = [network.network_create_args(net), network.proxy_run_args(net, image, args.mode, allowlist, uid, gid),
+                network.proxy_connect_args(net)]
+        if db_relay:
+            cmds += [db_relay, ["network", "connect", "bridge", database.relay_name(session)]]
+        for cmd in (*cmds, docker_args):
             print(shlex.join(["docker", *cmd]))
         return 0
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
@@ -84,9 +128,11 @@ def run(args, environ=None, home=None):
     net_started = None
     try:
         credentials.create_run_dir(session, environ)
-        credentials.materialize(run_dir, config, environ, home,
-                                warn=lambda m: print(f"sbxd: {m}", file=sys.stderr))
-        net_started = network.start(session, image, args.mode, allowlist, uid, gid)
+        credentials.materialize(run_dir, config, environ, home, warn=warn)
+        if db_relay:
+            database.slot_dir(environ, home).mkdir(parents=True, exist_ok=True)
+            database.write_overrides(run_dir, targets, db_user, db_password)
+        net_started = network.start(session, image, args.mode, allowlist, uid, gid, db_relay=db_relay)
         return subprocess.call(["docker", *docker_args])
     finally:
         credentials.remove_run_dir(run_dir)      # 秘密の削除を最優先にする

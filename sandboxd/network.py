@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import SbxdError
+from .database import relay_name
 
 PROXY_PORT = 3128
 PROXY_SRC = Path(__file__).resolve().parent / "egress_proxy.py"
@@ -102,13 +103,28 @@ def wait_ready(net, timeout=15):
     raise SbxdError("プロキシのコンテナが起動しませんでした")
 
 
-def start(session, image, mode, allowlist, uid, gid):
+def wait_relay_ready(session, port, timeout=15):
+    probe = f"import socket;socket.create_connection(('127.0.0.1',{port}),2)"
+    end = time.time() + timeout
+    while time.time() < end:
+        if _docker("exec", relay_name(session), "python3", "-c", probe, check=False).returncode == 0:
+            return
+        time.sleep(0.3)
+    raise SbxdError("DB の中継のコンテナが起動しませんでした")
+
+
+def start(session, image, mode, allowlist, uid, gid, db_relay=None, relay_port=5432):
+    """内部ネットワークとプロキシ（と、db_relay があれば DB の中継）のコンテナを起動する。"""
     net = Net(session, *names(session))
     try:
         _docker(*network_create_args(net))
         _docker(*proxy_run_args(net, image, mode, allowlist, uid, gid))
         _docker(*proxy_connect_args(net))
         wait_ready(net)
+        if db_relay:
+            _docker(*db_relay)
+            _docker("network", "connect", "bridge", relay_name(session))     # ホストへの経路
+            wait_relay_ready(session, relay_port)
     except BaseException:
         stop(net)
         raise
@@ -130,4 +146,5 @@ def stop(net):
     """サンドボックスとプロキシのコンテナ、ネットワークを消す（なくてもエラーにしない）。"""
     _docker("rm", "--force", box_name(net.session), check=False)     # シグナルで終わったときは、まだ動いている
     _docker("rm", "--force", net.proxy, check=False)
+    _docker("rm", "--force", relay_name(net.session), check=False)
     _docker("network", "rm", net.network, check=False)

@@ -53,8 +53,8 @@ class RunArgsTest(unittest.TestCase):
 
     def test_env(self):
         env = pairs(ruby.ruby_run_args("3.4.13", self.cache), "--env")
-        path = [e for e in env if e.startswith("PATH=")][0]
-        self.assertTrue(path.startswith("PATH=/opt/sbxd/shims:/opt/rbenv-src/versions/3.4.13/bin:"))
+        self.assertEqual(ruby.ruby_bin_dir("3.4.13"), "/opt/rbenv-src/versions/3.4.13/bin")
+        self.assertFalse([e for e in env if e.startswith("PATH=")])     # PATH は、cli が1つにまとめて決める
         self.assertIn("BUNDLE_PATH=/opt/sbxd/bundle", env)
         self.assertIn("BUNDLE_APP_CONFIG=/tmp/.bundle", env)
 

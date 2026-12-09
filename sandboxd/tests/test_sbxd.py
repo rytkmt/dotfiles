@@ -116,6 +116,13 @@ class BuildRunArgsTest(unittest.TestCase):
         self.assertEqual(a[-3:], ["sbxd:latest", "echo", "hi"][-3:])
 
 
+class PathEnvTest(unittest.TestCase):
+    def test_order(self):
+        from sandboxd.dockerargs import path_env
+        self.assertTrue(path_env("/x/bin").startswith("/opt/sbxd/shims:/x/bin:/usr/local/sbin:"))
+        self.assertTrue(path_env().startswith("/opt/sbxd/shims:/usr/local/sbin:"))
+
+
 class CliTest(unittest.TestCase):
     def test_dry_run(self):
         import subprocess

@@ -16,6 +16,14 @@ CONTAINER_HOME = "/home/sbxd"
 DOCKER_SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")
 
 
+BASE_PATH = ("/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin")
+
+
+def path_env(*prefix_dirs):
+    """コンテナの PATH（shims を先頭に、指定のディレクトリ、標準のディレクトリの順）。"""
+    return ":".join([SHIMS_DIR, *prefix_dirs, *BASE_PATH])
+
+
 def expand(path, home):
     p = str(path)
     if p == "~":

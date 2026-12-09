@@ -1,8 +1,26 @@
 #!/bin/sh
-# コンテナの起動ラッパー。/run/sbxd/secrets/ の一時ファイルを環境変数にして、本体（引数）を exec する。
-# 秘密を docker run の -e や --env-file で渡さないための仕組み（docker inspect と ps に値が出ない）。
+# コンテナの起動ラッパー。
+# 1. /run/sbxd/secrets/ の一時ファイルを環境変数にする（秘密を docker run の -e や --env-file で渡さないための仕組み）。
+# 2. SBXD_FORWARDS（例: 5432=sbxd-relay-ab12:5432,6379=sbxd-relay-ab12:6379）があれば、127.0.0.1 の転送を起動する。
+# 3. 本体（引数）を exec する。
 for f in /run/sbxd/secrets/*; do
   [ -f "$f" ] || continue
   export "${f##*/}=$(cat "$f")"
 done
+
+if [ -n "${SBXD_FORWARDS:-}" ]; then
+  python3 /opt/sbxd/shims/sbxd-relay $(printf '%s' "$SBXD_FORWARDS" | tr ',' ' ') &
+  # 待ち受けが始まるまで、最大 3 秒待つ
+  first=${SBXD_FORWARDS%%=*}
+  python3 - "$first" <<'PY'
+import socket, sys, time
+for _ in range(30):
+    try:
+        socket.create_connection(("127.0.0.1", int(sys.argv[1])), 0.2).close()
+        break
+    except OSError:
+        time.sleep(0.1)
+PY
+  unset SBXD_FORWARDS
+fi
 exec "$@"

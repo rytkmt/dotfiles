@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""コンテナの中の転送。標準ライブラリのみ。
+
+127.0.0.1 の TCP ポートで待ち受け、受けた接続を、内部ネットワークの中継コンテナへそのまま転送する
+（PostgreSQL と Redis を、アプリの設定（127.0.0.1）を変えずに使うため）。
+
+使い方:
+    sbxd-relay 5432=sbxd-relay-ab12:5432 6379=sbxd-relay-ab12:6379
+"""
+import asyncio
+import sys
+
+
+async def _pipe(reader, writer):
+    try:
+        while data := await reader.read(65536):
+            writer.write(data)
+            await writer.drain()
+    except (ConnectionError, asyncio.CancelledError):
+        pass
+    finally:
+        try:
+            writer.close()
+        except Exception:
+            pass
+
+
+def _handler(host, port):
+    async def handle(creader, cwriter):
+        try:
+            treader, twriter = await asyncio.open_connection(host, port)
+        except Exception:
+            cwriter.close()
+            return
+        await asyncio.gather(_pipe(creader, twriter), _pipe(treader, cwriter))
+    return handle
+
+
+def parse_spec(spec):
+    listen, sep, target = spec.partition("=")
+    host, colon, port = target.rpartition(":")
+    if not sep or not listen.isdigit() or not colon or not host or not port.isdigit():
+        raise ValueError(f"PORT=HOST:PORT の形式で指定してください: {spec}")
+    return int(listen), host, int(port)
+
+
+async def start_relays(specs, listen_host="127.0.0.1"):
+    """起動済みのサーバーのリストを返す。待ち受けのポートが 0 なら、空きポート。"""
+    servers = []
+    for spec in specs:
+        listen, host, port = parse_spec(spec)
+        servers.append(await asyncio.start_server(_handler(host, port), listen_host, listen))
+    return servers
+
+
+async def _main(specs):
+    servers = await start_relays(specs)
+    await asyncio.gather(*(s.serve_forever() for s in servers))
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
+    try:
+        asyncio.run(_main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

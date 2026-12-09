@@ -11,6 +11,18 @@ class SbxdError(Exception):
 
 
 @dataclass
+class DbConfig:
+    """ホストの PostgreSQL と Redis への接続（専用ロールとスロットの DB だけを通す）。"""
+    host: str = "host.docker.internal"     # 中継コンテナから見た、PostgreSQL と Redis の場所
+    pg_port: int = 5432
+    redis_port: int = 6379
+    database_prefix: str = "test_db"       # スロットの DB 名は、これに番号を付けたもの（test_db91 など）
+    slot_min: int = 91
+    slot_max: int = 99
+    settings_files: list = field(default_factory=list)   # db.user と db.password を、専用ロールに差し替える設定ファイル（worktree からの相対）
+
+
+@dataclass
 class Config:
     pass_env: list = field(default_factory=list)     # 値をそのまま渡す環境変数名
     secret_env: list = field(default_factory=list)   # 秘密の環境変数名（渡し方は別タスク。ここでは名前だけ持つ）
@@ -18,6 +30,7 @@ class Config:
     rw: list = field(default_factory=list)           # 書き込み可で見せるパス
     gitlab_host: str = None                          # glab と git（HTTPS）で使う GitLab のホスト名（会社固有の値。設定ファイルにだけ書く）
     gitlab_token_env: str = "GITLAB_TOKEN"           # 専用のトークンファイルがないときに、トークンを取るホストの環境変数名
+    db: DbConfig = None
     bundle_cache: str = "bind"                       # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
 
 
@@ -32,15 +45,45 @@ def _str_list(table, key, source, section):
     return list(value)
 
 
+def _int(table, key, default, source, low=1, high=65535):
+    value = table.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise SbxdError(f"{source}: [db] {key} は、{low}〜{high} の整数にしてください")
+    return value
+
+
+def parse_db(table, source):
+    unknown = set(table) - {"host", "pg_port", "redis_port", "database_prefix", "slot_min", "slot_max", "settings_files"}
+    if unknown:
+        raise SbxdError(f"{source}: [db] の知らない項目です: {', '.join(sorted(unknown))}")
+    host = table.get("host", "host.docker.internal")
+    if not (isinstance(host, str) and re.fullmatch(r"[A-Za-z0-9.-]+", host)):
+        raise SbxdError(f"{source}: [db] host は、ホスト名にしてください")
+    prefix = table.get("database_prefix", "test_db")
+    if not (isinstance(prefix, str) and re.fullmatch(r"[a-z_][a-z0-9_]*", prefix)):
+        raise SbxdError(f"{source}: [db] database_prefix は、小文字・数字・アンダースコアにしてください")
+    db = DbConfig(host=host, pg_port=_int(table, "pg_port", 5432, source), redis_port=_int(table, "redis_port", 6379, source),
+                  database_prefix=prefix, slot_min=_int(table, "slot_min", 91, source, 1, 9999),
+                  slot_max=_int(table, "slot_max", 99, source, 1, 9999),
+                  settings_files=_str_list(table, "settings_files", source, "db"))
+    if db.slot_min > db.slot_max:
+        raise SbxdError(f"{source}: [db] slot_min は slot_max 以下にしてください")
+    for rel in db.settings_files:
+        if rel.startswith("/") or ".." in Path(rel).parts:
+            raise SbxdError(f"{source}: [db] settings_files は、worktree からの相対パスにしてください: {rel}")
+    return db
+
+
 def parse_config(data, source="config"):
-    unknown = set(data) - {"env", "mounts", "cache", "gitlab"}
+    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db"}
     if unknown:
         raise SbxdError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
-    for name in ("env", "mounts", "cache", "gitlab"):
+    for name in ("env", "mounts", "cache", "gitlab", "db"):
         if not isinstance(data.get(name, {}), dict):
             raise SbxdError(f"{source}: [{name}] はテーブルにしてください")
     env, mounts, cache = data.get("env", {}), data.get("mounts", {}), data.get("cache", {})
     gitlab = data.get("gitlab", {})
+    db_table = data.get("db", {})
     for section, table, keys in (("env", env, {"pass", "secrets"}), ("mounts", mounts, {"ro", "rw"}),
                                  ("cache", cache, {"bundle"}), ("gitlab", gitlab, {"host", "token_env"})):
         unknown = set(table) - keys
@@ -58,6 +101,7 @@ def parse_config(data, source="config"):
                   secret_env=_str_list(env, "secrets", source, "env"),
                   ro=_str_list(mounts, "ro", source, "mounts"),
                   rw=_str_list(mounts, "rw", source, "mounts"),
+                  db=parse_db(db_table, source) if "db" in data else None,
                   gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache)
 
 

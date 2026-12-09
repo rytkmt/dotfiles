@@ -66,6 +66,7 @@ class StopTest(unittest.TestCase):
             network.stop(net)
         self.assertEqual(calls, [["docker", "rm", "--force", "sbxd-box-ab12"],
                                  ["docker", "rm", "--force", "sbxd-proxy-ab12"],
+                                 ["docker", "rm", "--force", "sbxd-relay-ab12"],
                                  ["docker", "network", "rm", "sbxd-ab12"]])
 
 
