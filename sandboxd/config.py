@@ -31,6 +31,7 @@ class Config:
     gitlab_host: str = None                          # glab と git（HTTPS）で使う GitLab のホスト名（会社固有の値。設定ファイルにだけ書く）
     gitlab_token_env: str = "GITLAB_TOKEN"           # 専用のトークンファイルがないときに、トークンを取るホストの環境変数名
     db: DbConfig = None
+    link_exclude: list = field(default_factory=list)     # 見せないリンクのキーワード（production と staging は常に除外）
     bundle_cache: str = "bind"                       # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
 
 
@@ -75,17 +76,18 @@ def parse_db(table, source):
 
 
 def parse_config(data, source="config"):
-    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db"}
+    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links"}
     if unknown:
         raise SbxdError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
-    for name in ("env", "mounts", "cache", "gitlab", "db"):
+    for name in ("env", "mounts", "cache", "gitlab", "db", "links"):
         if not isinstance(data.get(name, {}), dict):
             raise SbxdError(f"{source}: [{name}] はテーブルにしてください")
     env, mounts, cache = data.get("env", {}), data.get("mounts", {}), data.get("cache", {})
     gitlab = data.get("gitlab", {})
-    db_table = data.get("db", {})
+    db_table, links = data.get("db", {}), data.get("links", {})
     for section, table, keys in (("env", env, {"pass", "secrets"}), ("mounts", mounts, {"ro", "rw"}),
-                                 ("cache", cache, {"bundle"}), ("gitlab", gitlab, {"host", "token_env"})):
+                                 ("cache", cache, {"bundle"}), ("gitlab", gitlab, {"host", "token_env"}),
+                                 ("links", links, {"exclude"})):
         unknown = set(table) - keys
         if unknown:
             raise SbxdError(f"{source}: [{section}] の知らない項目です: {', '.join(sorted(unknown))}")
@@ -102,6 +104,7 @@ def parse_config(data, source="config"):
                   ro=_str_list(mounts, "ro", source, "mounts"),
                   rw=_str_list(mounts, "rw", source, "mounts"),
                   db=parse_db(db_table, source) if "db" in data else None,
+                  link_exclude=_str_list(links, "exclude", source, "links"),
                   gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache)
 
 

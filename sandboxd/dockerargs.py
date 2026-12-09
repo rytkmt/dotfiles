@@ -69,6 +69,7 @@ def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, comm
             "--user", f"{uid}:{gid}",
             "--tmpfs", "/tmp",
             "--env", f"HOME={CONTAINER_HOME}",
+            "--env", "LANG=C.UTF-8",       # ロケールがないと、Ruby などが US-ASCII で読む（日本語を含むファイルで失敗する）
             "--tmpfs", f"{CONTAINER_HOME}:uid={uid},gid={gid},mode=0700",
             "-v", f"{SHIMS_SRC}:{SHIMS_DIR}:ro"]
     for name in config.pass_env:

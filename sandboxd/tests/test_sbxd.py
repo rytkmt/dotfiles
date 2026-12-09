@@ -80,6 +80,7 @@ class BuildRunArgsTest(unittest.TestCase):
         self.assertEqual(pairs(a, "--user"), ["1000:1001"])
         self.assertIn("--rm", a)
         self.assertNotIn("--privileged", a)
+        self.assertIn("LANG=C.UTF-8", pairs(a, "--env"))
 
     def test_worktree_bound_rw_and_workdir(self):
         a = self.build()

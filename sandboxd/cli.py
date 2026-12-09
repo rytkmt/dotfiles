@@ -10,8 +10,8 @@ from pathlib import Path
 
 from .build import ensure_image, image_tag
 from .config import SbxdError, load_config
-from .dockerargs import build_run_args, path_env
-from . import credentials, database, network
+from .dockerargs import build_run_args, expand, path_env
+from . import credentials, database, links, network
 from .ruby import cache_root, detect_version, prepare, ruby_bin_dir, ruby_run_args
 
 
@@ -111,6 +111,9 @@ def run(args, environ=None, home=None):
         extra += database.override_mount_args(run_dir, targets) + exposed_bin_args()
         path_dirs.append(EXPOSED_DIR)
         db_relay = database.relay_run_args(net.network, session, image, config.db, db_user, uid, gid)
+    mounted = [*worktrees, *(os.path.realpath(expand(p, home)) for p in (*config.ro, *config.rw))]
+    link_args, _, _ = links.link_mount_args(worktrees, config.link_exclude, mounted, home, skip_targets=targets or [])
+    extra += link_args          # 除外・見せなかったリンクの一覧は、sbxd show（T10）で出す
     extra += ["--env", f"PATH={path_env(*path_dirs)}"]
     docker_args = build_run_args(args.worktree, config, home, environ, uid, gid,
                                  image=image, command=args.command, extra=extra,
