@@ -379,7 +379,7 @@ function md2pdf() {
 }
 
 # Added by codebase-memory-mcp install
-export PATH="/home/rytkmt/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 
 function mkPrompt() {
   if [ $# -eq 1 ]; then
@@ -404,7 +404,7 @@ function mkPrompt() {
 #   herdr pane run "$pane_id" nvim "$1"
 # }
 
-export PATH="/home/rytkmt/.pixi/bin:$PATH"
+export PATH="$HOME/.pixi/bin:$PATH"
 
 # mise（グローバルのランタイム管理）。pixi/bin より前に来るよう、pixi の PATH 追加より後に置く
 if [ -x "$HOME/.local/bin/mise" ]; then
