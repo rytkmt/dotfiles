@@ -12,6 +12,11 @@ function parse_git_branch {
 export DOT_FILES=$HOME/git/dotfiles
 export DOT_FILES_PRIVATE=$HOME/git/dotfiles-private
 
+# OS 固有の設定（今は macOS のみ）。他の PATH 追加より前に読み、Homebrew の優先度を OS 標準より上にする
+case "$OSTYPE" in
+  darwin*) source "$DOT_FILES/zsh/os/darwin.zprofile" ;;
+esac
+
 if [ -f ~/.zprofile.local ]; then
   source ~/.zprofile.local
 fi
