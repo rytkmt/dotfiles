@@ -56,6 +56,46 @@ def _bind(src, mode):
     return ["-v", f"{src}:{src}:{mode}"]
 
 
+def mount_destinations(args):
+    """引数の -v と --mount の、コンテナ内のマウント先（named volume も含む）。"""
+    dests = []
+    for flag, value in zip(args, args[1:]):
+        if flag == "-v":
+            parts = value.split(":")
+            if len(parts) >= 2:
+                dests.append(parts[1])
+        elif flag == "--mount":
+            for item in value.split(","):
+                key, _, v = item.partition("=")
+                if key in ("destination", "dst", "target"):
+                    dests.append(v)
+    return dests
+
+
+def home_intermediate_tmpfs(args, home, uid, gid):
+    """HOME の下のマウント先の、途中のディレクトリを、ホストの UID/GID の空の tmpfs にする引数。
+
+    docker は、マウント先の途中のディレクトリがなければ、root の所有で作る（~/.local/share/kiro-cli のバインドで
+    ~/.local と ~/.local/share が root のものになり、~/.local/state などを作れなくなる）。途中のディレクトリを
+    先に tmpfs にしておけば、所有者はホストのユーザーになる（docker は、浅いパスから順にマウントする）。
+    ほかのマウントの中にある途中のディレクトリ（~/.kiro/settings など）は、中身を隠さないよう、対象にしない。
+    """
+    home = Path(home)
+    dests = [Path(d) for d in mount_destinations(args)]
+    targets = []
+    for dest in dests:
+        if home not in dest.parents:
+            continue
+        for ancestor in reversed(dest.parents):
+            if ancestor == home or home not in ancestor.parents:
+                continue
+            if any(ancestor == d or d in ancestor.parents for d in dests):
+                break                    # ほかのマウントの中（その先も、中なので見ない）
+            if ancestor not in targets:
+                targets.append(ancestor)
+    return [a for t in targets for a in ("--tmpfs", f"{t}:uid={uid},gid={gid},mode=0700")]
+
+
 def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, command=None, extra=(), tty=True):
     """docker run の引数（"docker" は含まない）。worktrees の1つ目が作業ディレクトリ。"""
     if not worktrees:
@@ -90,6 +130,7 @@ def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, comm
         args += _bind(src, "rw")
     args += git_mount_args([os.path.realpath(expand(wt, home)) for wt in worktrees])
     args += list(extra)
+    args += home_intermediate_tmpfs(args, home, uid, gid)
     args += ["--workdir", os.path.realpath(expand(worktrees[0], home)), image]
     args += list(command or ["bash"])
     return args

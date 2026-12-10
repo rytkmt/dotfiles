@@ -51,6 +51,9 @@ inside 'touch ~/.kiro/'"$marker"
 rm -f "$HOME/.local/share/sbxd/kiro/$marker"
 [ -z "$(find "$HOME/.local/share/sbxd" -user root 2>/dev/null)" ] || { echo "NG: root のものが、ホストに残った" >&2; exit 1; }
 
+echo "== HOME の中の途中のディレクトリ（~/.local など）は、ホストのユーザーのもので、書ける"
+inside 'test -O ~/.local && test -O ~/.local/share && mkdir -p ~/.local/state/x ~/.cache/x' || { echo "NG: 途中のディレクトリが書けない" >&2; exit 1; }
+
 if [ -s "$HOME/.local/share/kiro-cli/data.sqlite3" ]; then
   echo "== ホストの認証が取り込まれ、ログインの作業なしで使える"
   inside 'kiro-cli whoami' | head -1

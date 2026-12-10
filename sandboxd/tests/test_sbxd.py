@@ -117,6 +117,37 @@ class BuildRunArgsTest(unittest.TestCase):
         self.assertEqual(a[-3:], ["sbxd:latest", "echo", "hi"][-3:])
 
 
+class HomeIntermediateTest(unittest.TestCase):
+    def tmpfs(self, binds, home="/home/u"):
+        from sandboxd.dockerargs import home_intermediate_tmpfs
+        args = [x for b in binds for x in ("-v", b)]
+        return [a.split(":")[0] for a in pairs(home_intermediate_tmpfs(args, Path(home), 1000, 1001), "--tmpfs")]
+
+    def test_intermediate_dirs_become_user_tmpfs(self):
+        got = self.tmpfs(["/s/kiro-cli:/home/u/.local/share/kiro-cli:rw", "/w:/home/u/workspace/rx_1:rw"])
+        self.assertEqual(got, ["/home/u/.local", "/home/u/.local/share", "/home/u/workspace"])
+
+    def test_dirs_inside_other_mounts_are_left_alone(self):
+        got = self.tmpfs(["/s/kiro:/home/u/.kiro:rw", "/p/steering:/home/u/.kiro/steering:ro",
+                          "/t.json:/home/u/.kiro/settings/theme.json:ro"])
+        self.assertEqual(got, [])
+
+    def test_outside_home_and_direct_children_ignored(self):
+        self.assertEqual(self.tmpfs(["/a:/opt/sbxd/bundle:rw", "/z:/home/u/.zshrc:ro", "vol:/opt/x:rw"]), [])
+
+    def test_mount_flag_destinations_count(self):
+        from sandboxd.dockerargs import mount_destinations
+        self.assertEqual(mount_destinations(["--mount", "type=tmpfs,destination=/home/u/a/b,readonly", "-v", "/x:/y:ro"]),
+                         ["/home/u/a/b", "/y"])
+
+    def test_build_run_args_includes_them(self):
+        with tempfile.TemporaryDirectory() as d:
+            a = build_run_args([d], Config(), Path("/home/u"), {}, 1000, 1001,
+                               extra=["-v", "/s:/home/u/.local/share/kiro-cli:rw"])
+        self.assertIn("/home/u/.local:uid=1000,gid=1001,mode=0700", pairs(a, "--tmpfs"))
+        self.assertLess(a.index("/home/u/.local:uid=1000,gid=1001,mode=0700"), a.index("--workdir"))
+
+
 class PathEnvTest(unittest.TestCase):
     def test_order(self):
         from sandboxd.dockerargs import path_env
