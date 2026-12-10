@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""sbxd のコンテナの中から（sbx の bin/sbx-issue-note の複製。sbx を消しても欠けないように）、GitLab の issue のコメント（ノート）を追加・追記する。
+
+glab api の書き込み（--method、-f など）は、sbxd の agent（sandbox-d） が拒否する（CI 変数、runner、トークンなどにも書けてしまうため）。
+その代わりに、issue のノートだけを書けるこのコマンドを使う。agent は、このコマンドを承認なしで実行できる。
+
+  sbxd-issue-note add    PROJECT ISSUE FILE          新しいコメントを追加する
+  sbxd-issue-note append PROJECT ISSUE NOTE_ID FILE  既存のコメントの末尾に、FILE の内容を追記する
+
+  PROJECT: プロジェクトのパス（group/subgroup/project）。ID（数字）も可
+  FILE   : コメントの本文。~/.kiro/outputs/ の下のファイルだけ（秘密のファイルを、コメントに載せないため）
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import quote
+
+ALLOWED_FILE_DIR = Path.home() / ".kiro" / "outputs"
+MAX_BODY = 100_000      # GitLab のコメントの上限（1,000,000 文字）より、ずっと小さくしておく
+
+
+class NoteError(Exception):
+    pass
+
+
+def project_ref(project):
+    """プロジェクトのパス（または ID）を、API の URL に入れる形にする（/ を %2F に）。"""
+    project = project.strip().strip("/")
+    if not project or project.startswith("-") or ".." in project.split("/") or not all(
+            c.isalnum() or c in "-_./" for c in project):
+        raise NoteError(f"プロジェクトの指定が正しくありません: {project!r}")
+    return quote(project, safe="")
+
+
+def positive_int(value, what):
+    if not value.isdigit() or int(value) <= 0:
+        raise NoteError(f"{what} は、正の整数にしてください: {value!r}")
+    return int(value)
+
+
+def read_body_file(path, allowed_dir=None):
+    """~/.kiro/outputs の下のファイルだけを読む（シンボリックリンクと .. は、解決してから確かめる）。"""
+    allowed = Path(allowed_dir or ALLOWED_FILE_DIR).resolve()
+    p = Path(path).expanduser().resolve()
+    if allowed not in p.parents:
+        raise NoteError(f"本文のファイルは、{allowed} の下のものだけです: {p}")
+    if not p.is_file():
+        raise NoteError(f"ファイルがありません: {p}")
+    text = p.read_text(encoding="utf-8")
+    if not text.strip():
+        raise NoteError(f"ファイルが空です: {p}")
+    if len(text) > MAX_BODY:
+        raise NoteError(f"ファイルが大きすぎます（{len(text)} 文字。上限 {MAX_BODY}）: {p}")
+    return text
+
+
+def appended_body(existing, addition):
+    """既存の本文と追記を、空行1つでつなぐ。"""
+    return existing.rstrip("\n") + "\n\n" + addition.strip("\n") + "\n"
+
+
+def run_glab(method, endpoint, body=None):
+    """glab api を呼ぶ。body（dict）は、一時ファイル経由の JSON で渡す（引数や ps に本文を載せない）。戻り値は標準出力。"""
+    cmd = ["glab", "api", "--method", method, endpoint]
+    tmp = None
+    try:
+        if body is not None:
+            tmp = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+            json.dump(body, tmp, ensure_ascii=False)
+            tmp.close()
+            cmd += ["-H", "Content-Type: application/json", "--input", tmp.name]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    finally:
+        if tmp is not None:
+            os.unlink(tmp.name)
+    if result.returncode != 0:
+        raise NoteError(f"glab api が失敗しました（{method} {endpoint}）: {(result.stderr or result.stdout).strip()[:300]}")
+    return result.stdout
+
+
+def add_note(project, issue, file, runner=run_glab, allowed_dir=None):
+    endpoint = f"projects/{project_ref(project)}/issues/{positive_int(issue, 'ISSUE')}/notes"
+    body = read_body_file(file, allowed_dir)
+    data = json.loads(runner("POST", endpoint, {"body": body}) or "{}")
+    return f"追加しました: note {data.get('id', '?')}"
+
+
+def append_note(project, issue, note_id, file, runner=run_glab, allowed_dir=None):
+    endpoint = (f"projects/{project_ref(project)}/issues/{positive_int(issue, 'ISSUE')}"
+                f"/notes/{positive_int(note_id, 'NOTE_ID')}")
+    addition = read_body_file(file, allowed_dir)
+    existing = json.loads(runner("GET", endpoint) or "{}").get("body")
+    if existing is None:
+        raise NoteError(f"既存のコメントの本文を取得できませんでした: {endpoint}")
+    new_body = appended_body(existing, addition)
+    if len(new_body) > MAX_BODY:
+        raise NoteError(f"追記後の本文が大きすぎます（{len(new_body)} 文字。上限 {MAX_BODY}）")
+    runner("PUT", endpoint, {"body": new_body})
+    return f"追記しました: note {note_id}（{len(existing)} → {len(new_body)} 文字）"
+
+
+def main(argv):
+    try:
+        if len(argv) == 5 and argv[1] == "add":
+            print(add_note(argv[2], argv[3], argv[4]))
+        elif len(argv) == 6 and argv[1] == "append":
+            print(append_note(argv[2], argv[3], argv[4], argv[5]))
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+    except NoteError as e:
+        print(f"エラー: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

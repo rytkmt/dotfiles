@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""sbxd のコンテナの中から（sbx の bin/sbx-glab の複製。sbx を消しても欠けないように）、GitLab の MR と issue を作る・更新する（本文はファイルで渡す）。
+
+Kiro は、コマンド置換（"$(cat FILE)"）を含むコマンドを、自動承認の規則に当たっても、必ず承認に回す。
+そのため、glab mr create --description "$(cat FILE)" は、毎回止まる。このコマンドは、本文をファイルで受け取り、
+--description に置き換えて glab を実行する。sbxd の agent（sandbox-d） は、このコマンドを承認なしで実行できる。
+
+  sbxd-glab mr create    [glab の引数...] --description-file FILE
+  sbxd-glab mr update ID [glab の引数...] --description-file FILE
+  sbxd-glab issue create [glab の引数...] --description-file FILE
+  sbxd-glab issue update ID [glab の引数...] --description-file FILE
+
+  FILE: 本文。~/.kiro/outputs/ の下のファイルだけ（秘密のファイルを、本文に載せないため）
+  --description-file を付けなければ、glab にそのまま渡す。--description（-d）とは一緒に使えない。
+  MR の Draft の解除（mr update の --ready、-r）はできない（Kiro の MR は Draft のまま、解除はユーザーが行う）。
+  --repo（-R）がなければ、origin の URL（HTTPS）から group/project を求めて付ける。glab は、相手のリポジトリを調べた結果を
+  .git/config に書こうとし、コンテナの中では .git/config が読み取り専用なので、失敗するため。
+  読み取り（mr list、mr view など）は、glab を直接使う。
+"""
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ALLOWED = {("mr", "create"), ("mr", "update"), ("issue", "create"), ("issue", "update")}
+ALLOWED_FILE_DIR = Path.home() / ".kiro" / "outputs"
+MAX_BODY = 1_000_000
+
+
+class GlabError(Exception):
+    pass
+
+
+def read_body(path, allowed_dir=None):
+    allowed = Path(allowed_dir or ALLOWED_FILE_DIR).resolve()
+    p = Path(path).expanduser().resolve()
+    if allowed not in p.parents:
+        raise GlabError(f"本文のファイルは、{allowed} の下のものだけです: {p}")
+    if not p.is_file():
+        raise GlabError(f"ファイルがありません: {p}")
+    text = p.read_text(encoding="utf-8")
+    if len(text) > MAX_BODY:
+        raise GlabError(f"ファイルが大きすぎます（{len(text)} 文字）: {p}")
+    return text
+
+
+def origin_repo(runner=None):
+    """origin の URL（https://HOST/group/sub/project(.git)）から group/sub/project を返す。求められなければ None。"""
+    try:
+        url = (runner or (lambda: subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True,
+                                                 timeout=10).stdout))().strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.fullmatch(r"https://[^/@\s]+/([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+)/?", url)
+    if not m:
+        return None
+    path = m.group(1)[:-4] if m.group(1).endswith(".git") else m.group(1)
+    return path if "/" in path else None
+
+
+def has_repo_option(args):
+    return any(a in ("--repo", "-R") or a.startswith(("--repo=", "-R=")) for a in args)
+
+
+def build_argv(args, allowed_dir=None, repo_finder=origin_repo):
+    """sbxd-glab の引数から、glab の引数を作る。"""
+    if len(args) < 2 or (args[0], args[1]) not in ALLOWED:
+        raise GlabError("使えるのは mr create、mr update、issue create、issue update だけです")
+    out, body_file, i = list(args[:2]), None, 2
+    while i < len(args):
+        a = args[i]
+        if a == "--description-file":
+            if i + 1 >= len(args):
+                raise GlabError("--description-file のあとに、ファイルを指定してください")
+            body_file, i = args[i + 1], i + 2
+            continue
+        if a.startswith("--description-file="):
+            body_file, i = a.split("=", 1)[1], i + 1
+            continue
+        if a in ("--description", "-d") or a.startswith("--description="):
+            raise GlabError("--description は使えません。本文は --description-file で渡してください")
+        if args[0] == "mr" and args[1] == "update" and (a in ("--ready", "-r") or a.startswith("--ready=")):
+            raise GlabError("MR の Draft の解除（--ready）は、コンテナの中ではできません")
+        out.append(a)
+        i += 1
+    if body_file is not None:
+        out += ["--description", read_body(body_file, allowed_dir)]
+    if not has_repo_option(out):
+        repo = repo_finder()
+        if repo:
+            out += ["--repo", repo]
+    return ["glab", *out]
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        cmd = build_argv(argv[1:])
+    except GlabError as e:
+        print(f"sbxd-glab: {e}", file=sys.stderr)
+        return 1
+    os.execvp(cmd[0], cmd)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
