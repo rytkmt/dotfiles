@@ -8,3 +8,6 @@ for brew_bin in /opt/homebrew/bin/brew /usr/local/bin/brew; do
   fi
 done
 unset brew_bin
+
+# ls の色: BSD の ls は --color を受け付けず、環境変数 CLICOLOR で色を付ける（端末のときだけ有効）
+export CLICOLOR=1

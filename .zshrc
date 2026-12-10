@@ -167,7 +167,6 @@ if [[ $(command -v fzf) ]]; then
 fi
 
 alias less='less -R'
-alias ls='ls --color=auto'
 alias grep='grep --color=auto'
 alias fgrep='fgrep --color=auto'
 alias egrep='egrep --color=auto'
@@ -535,3 +534,8 @@ function bwu {
   session="$(bw unlock --raw)" || return $?
   export BW_SESSION="$session"
 }
+
+# OS 固有の対話シェル設定
+case "$OSTYPE" in
+  linux*) source "$DOT_FILES/zsh/os/linux.zshrc" ;;
+esac
