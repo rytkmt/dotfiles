@@ -120,7 +120,7 @@ bindkey -s '^J' '^[[C'
 if [[ $(command -v fzf) ]]; then
   ## コマンド履歴検索
   function fzf-history-selection() {
-    BUFFER=$(history -n 1 | tac | awk '!a[$0]++' | fzf --reverse --query "$LBUFFER")
+    BUFFER=$(history -n -r 1 | awk '!a[$0]++' | fzf --reverse --query "$LBUFFER")
     CURSOR=$#BUFFER
     zle reset-prompt
   }
