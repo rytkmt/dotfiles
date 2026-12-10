@@ -222,7 +222,11 @@
     then \
       echo 'two arguments are required. the string before replacement and the string after replacement';\
     else \
-      git ls-files -z | xargs -0 sed -i -e \"s/$1/$2/g\";\
+      if sed --version >/dev/null 2>&1; then \
+        git ls-files -z | xargs -0 sed -i -e \"s/$1/$2/g\"; \
+      else \
+        git ls-files -z | xargs -0 sed -i '' -e \"s/$1/$2/g\"; \
+      fi; \
     fi; \
   }; f"
   fd = "!f() { \
