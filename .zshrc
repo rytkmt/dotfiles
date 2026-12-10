@@ -1,3 +1,6 @@
+# PATH の重複を自動で除く（.zprofile を通らない非ログインの対話シェル向け。.zprofile にも同じ指定がある）
+typeset -U PATH path
+
 eval "$(sheldon source)"
 
 # direnv: ディレクトリごとの環境変数を自動適用（rx_1系の BEADS_DIR 共有などで使用）

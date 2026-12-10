@@ -1,3 +1,7 @@
+# PATH の重複を自動で除く（先に出た位置を残す）。PATH と path の両方に付けないと、
+# `export PATH="...:$PATH"` の代入では除かれない
+typeset -U PATH path
+
 # ようこそメッセージのクリア
 # clear
 
