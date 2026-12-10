@@ -12,19 +12,40 @@ from .build import ensure_image, image_tag
 from .config import SbxdError, load_config
 from .dockerargs import build_run_args, expand, path_env
 from . import agents, credentials, database, links, network
+from . import session as tmux_session
 from .ruby import cache_root, detect_version, prepare, ruby_bin_dir, ruby_run_args
 
 
-def parse_args(argv):
-    p = argparse.ArgumentParser(prog="sbxd", description="Docker で隔離した環境で Kiro を動かす。",
-                                epilog="イメージのビルドは sbxd build [--force]、Ruby の準備は sbxd prepare VERSION。")
+def _common_args(p):
     p.add_argument("-w", "--worktree", action="append", default=[], metavar="WORKTREE",
                    help="見せる worktree（複数可。1つ目が作業ディレクトリ）")
     p.add_argument("--mode", choices=network.MODES, default="enforce",
                    help="プロキシのモード。enforce: 許可リスト外を拒否（既定）、log: 全て通して記録（許可リストの洗い出し用）")
     p.add_argument("--dry-run", action="store_true", help="docker を実行せず、引数を表示する")
-    p.add_argument("command", nargs="*", help="コンテナ内で実行するコマンド（-- の後ろ）")
-    return p.parse_args(argv)
+
+
+def parse_args(argv):
+    p = argparse.ArgumentParser(prog="sbxd", usage="%(prog)s [オプション] -w WORKTREE... [-- AGENT_ARGS...]",
+                                description="Docker で隔離した環境で、AI エージェント（Kiro）を動かす。コンテナの中で tmux を"
+                                            "開き、1つ目のウィンドウでエージェントを、2つ目でシェルを開く。tmux を抜けると、コンテナは終わる。",
+                                epilog="ほかのサブコマンド: sbxd exec -w WORKTREE -- COMMAND（コマンドを1つ実行する）、"
+                                       "sbxd show（コンテナの中で、書き込み可の worktree を表示する）、sbxd build [--force]、"
+                                       "sbxd prepare VERSION。")
+    _common_args(p)
+    p.add_argument("agent_args", nargs="*", metavar="AGENT_ARGS", help="エージェントに渡す引数（-- の後ろ。最初の指示など）")
+    args = p.parse_args(argv)
+    args.exec = False
+    return args
+
+
+def parse_exec_args(argv):
+    p = argparse.ArgumentParser(prog="sbxd exec", usage="%(prog)s [オプション] -w WORKTREE... -- COMMAND [ARGS...]",
+                                description="コンテナの中で、コマンドを1つ実行して終わる（tmux は使わない。テストやスクリプト用）。")
+    _common_args(p)
+    p.add_argument("command", nargs="+", help="コンテナの中で実行するコマンド（-- の後ろ）")
+    args = p.parse_args(argv)
+    args.exec = True
+    return args
 
 
 def parse_build_args(argv):
@@ -70,6 +91,30 @@ def exposed_bin_args():
     return args
 
 
+def agents_window_name(name):
+    return name or agents.DEFAULT
+
+
+def state_mounts(entries, home, root):
+    """[mounts] state の各項目を、(sbxd 専用の実体, コンテナ内のパス, ディレクトリか) にする。"""
+    out = []
+    for entry in entries:
+        rel = entry[2:].rstrip("/")
+        out.append((Path(root) / rel, Path(home) / rel, entry.endswith("/")))
+    return out
+
+
+def prepare_state(pairs):
+    """state の実体を、なければ作る（ディレクトリか、空のファイル）。docker に作らせると root のものになる。"""
+    for src, _, is_dir in pairs:
+        if is_dir:
+            src.mkdir(mode=0o700, parents=True, exist_ok=True)
+        else:
+            src.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if not src.exists():
+                src.touch(mode=0o600)
+
+
 def run(args, environ=None, home=None):
     environ = os.environ if environ is None else environ
     home = Path(home or Path.home())
@@ -91,6 +136,10 @@ def run(args, environ=None, home=None):
     extra = network.sandbox_args(net) + credentials.run_args(run_dir, config.gitlab_host)
     agent = agents.get(config.agent_name)
     extra += agent.run_args(environ, home, config.agent_settings, warn=warn)
+    extra += tmux_session.run_args(config.shell) + ["--env", f"SBXD_WORKSPACES={tmux_session.workspaces_env(worktrees)}"]
+    state_pairs = state_mounts(config.state, home, agents.kiro.data_root(environ, home) / "state")
+    for src, dest, _ in state_pairs:
+        extra += ["-v", f"{src}:{dest}:rw"]
     path_dirs = []
     version = detect_version(worktrees[0]) if worktrees and Path(worktrees[0]).is_dir() else None
     if version:
@@ -117,9 +166,15 @@ def run(args, environ=None, home=None):
     link_args, _, _ = links.link_mount_args(worktrees, config.link_exclude, mounted, home, skip_targets=targets or [])
     extra += link_args          # 除外・見せなかったリンクの一覧は、sbxd show（T10）で出す
     extra += ["--env", f"PATH={path_env(*path_dirs)}"]
+    tty = sys.stdin.isatty()
+    if args.exec:
+        command = args.command
+    else:
+        if not tty and not args.dry_run:
+            raise SbxdError("端末がありません（tmux を開けません）。コマンドを実行するだけなら、sbxd exec を使ってください")
+        command = tmux_session.tmux_command(agent.command(args.agent_args), window_name=agents_window_name(config.agent_name))
     docker_args = build_run_args(args.worktree, config, home, environ, uid, gid,
-                                 image=image, command=args.command, extra=extra,
-                                 tty=args.dry_run or sys.stdin.isatty())
+                                 image=image, command=command, extra=extra, tty=args.dry_run or tty)
     if args.dry_run:
         cmds = [network.network_create_args(net), network.proxy_run_args(net, image, args.mode, allowlist, uid, gid),
                 network.proxy_connect_args(net)]
@@ -133,6 +188,7 @@ def run(args, environ=None, home=None):
     net_started = None
     try:
         agent.prepare(environ, home, config.agent_settings, warn=warn)
+        prepare_state(state_pairs)
         credentials.create_run_dir(session, environ)
         credentials.materialize(run_dir, config, environ, home, warn=warn)
         if db_relay:
@@ -154,6 +210,12 @@ def main(argv=None):
             return run_build(parse_build_args(argv[1:]))
         if argv and argv[0] == "prepare":
             return run_prepare(parse_prepare_args(argv[1:]))
+        if argv and argv[0] == "exec":
+            return run(parse_exec_args(argv[1:]))
+        if argv and argv[0] == "show":
+            code, text = tmux_session.show_workspaces(os.environ)
+            print(text, file=sys.stdout if code == 0 else sys.stderr)
+            return code
         return run(parse_args(argv))
     except SbxdError as e:
         print(f"sbxd: {e}", file=sys.stderr)

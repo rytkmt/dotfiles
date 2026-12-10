@@ -10,7 +10,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/wt" "$tmp/conf" "$tmp/state"
 printf 'rubygems.org\n' > "$tmp/conf/allowlist.txt"
 export SBXD_CONFIG_DIR="$tmp/conf" SBXD_CONFIG="$tmp/none.toml" XDG_STATE_HOME="$tmp/state"
-inside() { "$sbxd" -w "$tmp/wt" "$@"; }
+inside() { "$sbxd" exec -w "$tmp/wt" "$@"; }
 code() { echo "curl -sS -o /dev/null -m 15 -w '%{http_code}' $1"; }
 
 echo "== enforce: 許可したホストへは出られる"

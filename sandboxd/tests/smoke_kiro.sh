@@ -10,7 +10,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/wt"
 export SBXD_CONFIG="$tmp/none.toml"
-inside() { "$sbxd" -w "$tmp/wt" -- sh -c "$1"; }
+inside() { "$sbxd" exec -w "$tmp/wt" -- sh -c "$1"; }
 
 echo "== kiro-cli が動く"
 inside 'kiro-cli --version'

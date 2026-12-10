@@ -28,6 +28,8 @@ class Config:
     secret_env: list = field(default_factory=list)   # 秘密の環境変数名（渡し方は別タスク。ここでは名前だけ持つ）
     ro: list = field(default_factory=list)           # 読み取り専用で見せるパス
     rw: list = field(default_factory=list)           # 書き込み可で見せるパス
+    state: list = field(default_factory=list)        # sbxd 専用の書き込み可の領域（~ の下。末尾が / ならディレクトリ）
+    shell: str = None                                # tmux で開くシェル（既定は /bin/bash）
     gitlab_host: str = None                          # glab と git（HTTPS）で使う GitLab のホスト名（会社固有の値。設定ファイルにだけ書く）
     gitlab_token_env: str = "GITLAB_TOKEN"           # 専用のトークンファイルがないときに、トークンを取るホストの環境変数名
     db: DbConfig = None
@@ -78,18 +80,18 @@ def parse_db(table, source):
 
 
 def parse_config(data, source="config"):
-    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent"}
+    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell"}
     if unknown:
         raise SbxdError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
-    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent"):
+    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell"):
         if not isinstance(data.get(name, {}), dict):
             raise SbxdError(f"{source}: [{name}] はテーブルにしてください")
     env, mounts, cache = data.get("env", {}), data.get("mounts", {}), data.get("cache", {})
     gitlab = data.get("gitlab", {})
     db_table, links = data.get("db", {}), data.get("links", {})
-    for section, table, keys in (("env", env, {"pass", "secrets"}), ("mounts", mounts, {"ro", "rw"}),
+    for section, table, keys in (("env", env, {"pass", "secrets"}), ("mounts", mounts, {"ro", "rw", "state"}),
                                  ("cache", cache, {"bundle"}), ("gitlab", gitlab, {"host", "token_env"}),
-                                 ("links", links, {"exclude"})):
+                                 ("links", links, {"exclude"}), ("shell", data.get("shell", {}), {"path"})):
         unknown = set(table) - keys
         if unknown:
             raise SbxdError(f"{source}: [{section}] の知らない項目です: {', '.join(sorted(unknown))}")
@@ -101,6 +103,13 @@ def parse_config(data, source="config"):
         raise SbxdError(f"{source}: [gitlab] host は、ホスト名（gitlab.example.com など）にしてください")
     if not (isinstance(token_env, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token_env)):
         raise SbxdError(f"{source}: [gitlab] token_env は、環境変数の名前にしてください")
+    shell = data.get("shell", {}).get("path")
+    if shell is not None and not (isinstance(shell, str) and shell.startswith("/")):
+        raise SbxdError(f"{source}: [shell] path は、絶対パスにしてください")
+    state = _str_list(mounts, "state", source, "mounts")
+    for entry in state:
+        if not entry.startswith("~/") or entry.rstrip("/") == "~" or ".." in Path(entry[2:]).parts:
+            raise SbxdError(f"{source}: [mounts] state は、~/ で始まる、ホームの中のパスにしてください: {entry}")
     agent = dict(data.get("agent", {}))
     agent_name = agent.pop("name", None)
     if agent_name is not None and not (isinstance(agent_name, str) and agent_name):
@@ -110,7 +119,7 @@ def parse_config(data, source="config"):
     return Config(pass_env=_str_list(env, "pass", source, "env"),
                   secret_env=_str_list(env, "secrets", source, "env"),
                   ro=_str_list(mounts, "ro", source, "mounts"),
-                  rw=_str_list(mounts, "rw", source, "mounts"),
+                  rw=_str_list(mounts, "rw", source, "mounts"), state=state, shell=shell,
                   db=parse_db(db_table, source) if "db" in data else None,
                   link_exclude=_str_list(links, "exclude", source, "links"),
                   agent_name=agent_name, agent_settings=agent,

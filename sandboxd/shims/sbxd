@@ -1,0 +1,14 @@
+#!/bin/sh
+# コンテナの中の sbxd。show（書き込み可の worktree の表示）だけを扱う（コンテナの中から、コンテナは作れない）。
+case "${1:-}" in
+  show)
+    if [ -z "${SBXD_WORKSPACES:-}" ]; then echo "sbxd: コンテナの外です（SBXD_WORKSPACES がありません）" >&2; exit 1; fi
+    echo "書き込み可の worktree（SBXD_WORKSPACES）:"
+    first=1
+    IFS=:
+    for p in $SBXD_WORKSPACES; do
+      if [ $first = 1 ]; then echo "  $p  ← 作業ディレクトリ"; first=0; else echo "  $p"; fi
+    done ;;
+  *)
+    echo "sbxd: コンテナの中では、sbxd show だけが使えます" >&2; exit 2 ;;
+esac

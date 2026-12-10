@@ -17,7 +17,7 @@ g worktree add -q -b feat "$tmp/wt"
 cfg="$tmp/config.toml"
 printf '[env]\npass = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]\n' > "$cfg"
 export SBXD_CONFIG="$cfg" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
-inside() { "$sbxd" -w "$tmp/wt" -- sh -c "$1"; }
+inside() { "$sbxd" exec -w "$tmp/wt" -- sh -c "$1"; }
 
 echo "== git commit（linked worktree）"
 inside 'echo x > f && git add f && git commit -q -m inside && git log --oneline | head -1'

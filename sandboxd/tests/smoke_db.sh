@@ -66,7 +66,7 @@ print("slot-0:", ask(5432, startup(user="sbx", database="test_db90")))
 print("redis:", ask(6379, b"PING\r\n"))
 '
 echo "== 中継を通る（ロールと DB の絞り込み）"
-out="$("$sbxd" -w "$tmp/wt" -- python3 -c "$probe")"
+out="$("$sbxd" exec -w "$tmp/wt" -- python3 -c "$probe")"
 echo "$out"
 for ok in "allowed-db: b'R-ok'" "slot-9: b'R-ok'" "postgres-db: b'R-ok'" "redis: b'R-ok'"; do
   echo "$out" | grep -qF "$ok" || { echo "NG: 通るはずのものが通らない: $ok" >&2; exit 1; }
@@ -78,19 +78,19 @@ done
   && ! grep -q 'user postgres' "$tmp/upstream.log" || { echo "NG: 上流に届いた接続が違う" >&2; cat "$tmp/upstream.log" >&2; exit 1; }
 
 echo "== 設定ファイルの資格情報が差し替わる。元のファイルは変わらない"
-inside="$("$sbxd" -w "$tmp/wt" -- cat config/settings/test.local.yml)"
+inside="$("$sbxd" exec -w "$tmp/wt" -- cat config/settings/test.local.yml)"
 echo "$inside" | grep -q 'user: "sbx"' || { echo "NG: user が差し替わっていない" >&2; exit 1; }
 echo "$inside" | grep -q 'hostsuper' && { echo "NG: ホストの資格情報が見える" >&2; exit 1; }
 grep -q 'hostsuper' "$tmp/wt/config/settings/test.local.yml" || { echo "NG: 元のファイルが変わった" >&2; exit 1; }
-if "$sbxd" -w "$tmp/wt" -- sh -c 'echo x >> config/settings/test.local.yml' 2>/dev/null; then echo "NG: 差し替えたファイルに書けた" >&2; exit 1; fi
+if "$sbxd" exec -w "$tmp/wt" -- sh -c 'echo x >> config/settings/test.local.yml' 2>/dev/null; then echo "NG: 差し替えたファイルに書けた" >&2; exit 1; fi
 
 echo "== ホストの PostgreSQL へ、サンドボックスから直接はつなげない（中継を通らない経路がない）"
-if "$sbxd" -w "$tmp/wt" -- python3 -c "import socket; socket.create_connection(('$gw', 15432), 3)" 2>/dev/null; then
+if "$sbxd" exec -w "$tmp/wt" -- python3 -c "import socket; socket.create_connection(('$gw', 15432), 3)" 2>/dev/null; then
   echo "NG: ゲートウェイへ直接つながった" >&2; exit 1
 fi
 
 echo "== docker inspect と ps に、資格情報が出ない"
-"$sbxd" -w "$tmp/wt" -- sh -c 'sleep 15' &
+"$sbxd" exec -w "$tmp/wt" -- sh -c 'sleep 15' &
 pid=$!
 for _ in $(seq 1 40); do cid="$(docker ps --filter name=sbxd-box- -q | head -1)"; [ -n "$cid" ] && break; sleep 0.5; done
 [ -n "$cid" ] || { echo "NG: コンテナが見つからない" >&2; exit 1; }
@@ -109,19 +109,19 @@ if [ "${SMOKE_REAL_DB:-}" = 1 ]; then
   export SBXD_CONFIG="$tmp/real.toml" SBXD_DB_CREDENTIALS="${REAL_DB_CREDENTIALS:-$HOME/.config/sbxd/db.toml}"
   # 資格情報は、差し替え済みの設定ファイルから、コンテナの中で読む（このスクリプトは、値を扱わない）
   psql_in='u=$(sed -n "s/^  user: \"\(.*\)\"/\1/p" config/settings/test.local.yml); p=$(sed -n "s/^  password: \"\(.*\)\"/\1/p" config/settings/test.local.yml); PGPASSWORD="$p" psql -h 127.0.0.1 -U "$u" -tA'
-  out="$("$sbxd" -w "$tmp/wt" -- sh -c "$psql_in -d postgres -c 'select 1'")"
+  out="$("$sbxd" exec -w "$tmp/wt" -- sh -c "$psql_in -d postgres -c 'select 1'")"
   [ "$out" = 1 ] || { echo "NG: 専用ロールで postgres DB につながらない ($out)" >&2; exit 1; }
   echo "専用ロールで postgres DB に接続できた"
-  if "$sbxd" -w "$tmp/wt" -- sh -c "$psql_in -d template1 -c 'select 1'" >/dev/null 2>&1; then
+  if "$sbxd" exec -w "$tmp/wt" -- sh -c "$psql_in -d template1 -c 'select 1'" >/dev/null 2>&1; then
     echo "NG: スロット外の DB（template1）につながった" >&2; exit 1
   fi
   echo "スロット外の DB（template1）には、つながらない"
-  out="$("$sbxd" -w "$tmp/wt" -- python3 -c "import socket; s=socket.create_connection(('127.0.0.1',6379),5); s.sendall(b'PING\\r\\n'); print(s.recv(16))")"
+  out="$("$sbxd" exec -w "$tmp/wt" -- python3 -c "import socket; s=socket.create_connection(('127.0.0.1',6379),5); s.sendall(b'PING\\r\\n'); print(s.recv(16))")"
   echo "redis: $out"
   case "$out" in *PONG*) ;; *) echo "NG: Redis に PING が通らない" >&2; exit 1 ;; esac
   if [ -n "${RX1_WORKTREE:-}" ]; then
     echo "== rx_1 の DB つき rspec"
-    "$sbxd" -w "$RX1_WORKTREE" -- sh -c "${RX1_RSPEC_CMD:-pspe spec/models}"
+    "$sbxd" exec -w "$RX1_WORKTREE" -- sh -c "${RX1_RSPEC_CMD:-pspe spec/models}"
   fi
 fi
 echo OK
