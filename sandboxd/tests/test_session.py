@@ -94,6 +94,26 @@ class ArgsTest(unittest.TestCase):
         self.assertIn("sbxd exec", r.stderr)
 
 
+class ExitSignalsTest(unittest.TestCase):
+    def test_repeated_signals_do_not_interrupt_cleanup(self):
+        code = (
+            "import os, signal, sys, time\n"
+            f"sys.path.insert(0, {str(ROOT)!r})\n"
+            "from sandboxd import cli\n"
+            "cli.install_exit_signals()\n"
+            "try:\n"
+            "    os.kill(os.getpid(), signal.SIGHUP)\n"
+            "    time.sleep(5)\n"
+            "finally:\n"
+            "    for s in (signal.SIGHUP, signal.SIGHUP, signal.SIGTERM):\n"
+            "        os.kill(os.getpid(), s)\n"
+            "    time.sleep(0.2)\n"
+            "    print('cleanup-done', flush=True)\n")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=10)
+        self.assertEqual(r.returncode, 129, r.stderr)
+        self.assertIn("cleanup-done", r.stdout)
+
+
 class StateTest(unittest.TestCase):
     def test_parse(self):
         c = parse_config({"mounts": {"state": ["~/.zsh_history", "~/.local/state/nvim/"]}, "shell": {"path": "/usr/bin/zsh"}})

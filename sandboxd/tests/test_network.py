@@ -58,16 +58,25 @@ class NetworkArgsTest(unittest.TestCase):
 
 
 class StopTest(unittest.TestCase):
-    def test_stop_removes_box_proxy_and_network_in_order(self):
+    def setUp(self):
+        self.net = network.Net("ab12", *network.names("ab12"))
+
+    def test_stop_removes_containers_then_network(self):
         from unittest import mock
         calls = []
-        net = network.Net("ab12", *network.names("ab12"))
         with mock.patch.object(network.subprocess, "run", lambda cmd, **_: calls.append(cmd) or mock.Mock(returncode=0)):
-            network.stop(net)
-        self.assertEqual(calls, [["docker", "rm", "--force", "sbxd-box-ab12"],
-                                 ["docker", "rm", "--force", "sbxd-proxy-ab12"],
-                                 ["docker", "rm", "--force", "sbxd-relay-ab12"],
+            network.stop(self.net)
+        self.assertEqual(calls, [["docker", "rm", "--force", "sbxd-box-ab12", "sbxd-proxy-ab12", "sbxd-relay-ab12"],
                                  ["docker", "network", "rm", "sbxd-ab12"]])
+
+    def test_detached_stop_runs_in_a_new_session_without_waiting(self):
+        from unittest import mock
+        with mock.patch.object(network.subprocess, "Popen") as popen:
+            network.stop(self.net, detach=True)
+        argv, kw = popen.call_args
+        self.assertEqual(argv[0][:2], ["sh", "-c"])
+        self.assertIn("docker rm --force sbxd-box-ab12 sbxd-proxy-ab12 sbxd-relay-ab12 ; docker network rm sbxd-ab12", argv[0][2])
+        self.assertTrue(kw["start_new_session"])
 
 
 class AllowlistTest(unittest.TestCase):

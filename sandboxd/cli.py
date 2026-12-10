@@ -11,7 +11,7 @@ from pathlib import Path
 from .build import ensure_image, image_tag
 from .config import SbxdError, load_config
 from .dockerargs import build_run_args, expand, path_env, prepare_nested_mount_points
-from . import agents, credentials, database, links, network, pick, profiles
+from . import agents, credentials, database, herdr, links, network, pick, profiles
 from . import session as tmux_session
 from .ruby import cache_root, detect_version, prepare, ruby_bin_dir, ruby_run_args
 
@@ -115,6 +115,24 @@ def prepare_state(pairs):
             src.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             if not src.exists():
                 src.touch(mode=0o600)
+
+
+EXIT_SIGNALS = {signal.SIGHUP: 129, signal.SIGTERM: 143}
+
+
+def install_exit_signals():
+    """端末やペインを閉じたとき（SIGHUP）と、終了の要求（SIGTERM）でも、後始末（finally）を走らせる。
+
+    herdr はワークスペースを閉じるとき、SIGHUP を何度か送り、そのあと SIGTERM を送る（2026-12 に確認）。2つ目以降の
+    シグナルで、後始末の途中に SystemExit が起きないよう、最初のシグナルで、以後のシグナルを無視する。
+    """
+    def handler(signum, _frame):
+        for s in EXIT_SIGNALS:
+            signal.signal(s, signal.SIG_IGN)
+        sys.exit(EXIT_SIGNALS[signum])
+
+    for s in EXIT_SIGNALS:
+        signal.signal(s, handler)
 
 
 def run(args, environ=None, home=None):
@@ -221,9 +239,8 @@ def run(args, environ=None, home=None):
         for cmd in (*cmds, docker_args):
             print(shlex.join(["docker", *cmd]))
         return 0
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
-    net_started = None
+    install_exit_signals()
+    net_started = mirror = None
     try:
         agent.prepare(environ, home, config.agent_settings, warn=warn)
         prepare_state(state_pairs)
@@ -234,12 +251,20 @@ def run(args, environ=None, home=None):
             database.write_overrides(run_dir, targets, db_user, db_password)
         prepare_nested_mount_points(docker_args)
         net_started = network.start(session, image, args.mode, allowlist, uid, gid, db_relay=db_relay)
+        pane = None if args.exec else herdr.herdr_pane_id(environ)
+        if pane:                                 # herdr のペインの中なら、エージェントの状態を herdr に表示する
+            mirror = herdr.StateMirror(pane, network.box_name(session), agent.detect_state, agent.HERDR_AGENT)
+            mirror.start()
         return subprocess.call(["docker", *docker_args])
     finally:
-        credentials.remove_run_dir(run_dir)      # 秘密の削除を最優先にする
+        credentials.remove_run_dir(run_dir)      # 秘密の削除を最優先にする（シグナルで終わるときも、最初に）
+        by_signal = signal.getsignal(signal.SIGHUP) == signal.SIG_IGN    # install_exit_signals が、最初のシグナルで無視にする
         if net_started:
-            network.save_log(net_started, Path(environ.get("XDG_STATE_HOME") or home / ".local/state") / "sbxd/proxy.log")
-            network.stop(net_started)
+            if not by_signal:
+                network.save_log(net_started, Path(environ.get("XDG_STATE_HOME") or home / ".local/state") / "sbxd/proxy.log")
+            network.stop(net_started, detach=by_signal)
+        if mirror:
+            mirror.stop(release=not by_signal)   # ペインが閉じる途中なら、herdr への報告は省く
 
 
 def main(argv=None):

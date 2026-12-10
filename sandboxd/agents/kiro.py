@@ -13,6 +13,7 @@
     host_data = "~/.local/share/kiro-cli"   # ホストの kiro-cli のデータの場所（Mac は ~/Library/Application Support/kiro-cli）
 """
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -147,3 +148,30 @@ def run_args(environ, home, settings, warn=lambda msg: None):
 
 def command(extra_args=()):
     return ["kiro-cli", "chat", "--agent", AGENT, *extra_args]
+
+
+# ---- 画面からの状態の判定（herdr への状態表示に使う。sbx の detect_kiro_state の複製） ----
+# herdr の Kiro 用の検出ルール（kiro.toml）の、主なものと同じ。
+HERDR_AGENT = "kiro"
+IDLE_RE = re.compile(r"(?i)^\s*[>›]\s*ask a question or describe a task(?:\s+(?:enter|↵))?\s*$")
+APPROVAL_TITLE_RE = re.compile(r"(?i)\brequires\s+approval\b")
+APPROVAL_OPTION_RE = re.compile(r"(?i)^\s*(?:[>❯]\s*)?(?:yes, single permission|trust, always allow in this session"
+                                r"|no \(tab to edit\)|allow|always allow|deny|always deny)\s*$")
+WORKING_WORDS = ("kiro is working", "type to steer", "ctrl+s to queue")
+
+
+def detect_state(screen):
+    """1つのペインの画面から、Kiro の状態（idle / working / blocked）を判定する。Kiro の画面でなければ None。"""
+    lines = [line.rstrip() for line in (screen or "").splitlines() if line.strip()]
+    if any(IDLE_RE.search(line) for line in lines[-4:]):
+        return "idle"
+    tail8 = lines[-8:]
+    joined8 = "\n".join(tail8).lower()
+    has_option = any(APPROVAL_OPTION_RE.search(line) for line in tail8)
+    if has_option and (any(APPROVAL_TITLE_RE.search(line) for line in tail8) or "esc to close" in joined8):
+        return "blocked"                     # ツールの承認（選択肢と、見出しか「esc to close」）
+    if "to navigate" in joined8 and ("to submit" in joined8 or "esc to cancel" in joined8):
+        return "blocked"                     # 質問のパネル（選択肢）
+    if any(word in "\n".join(lines[-4:]).lower() for word in WORKING_WORDS):
+        return "working"
+    return None

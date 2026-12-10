@@ -61,6 +61,9 @@ for _ in $(seq 1 30); do [ -n "$(ls -A "$tmp/run/sbxd" 2>/dev/null)" ] && break;
 kill -TERM "$pid"
 wait "$pid" || true
 [ "$(ls -A "$tmp/run/sbxd" | wc -l)" = 0 ] || { echo "NG: SIGTERM のあとに残っている" >&2; exit 1; }
+# シグナルで終わったときのコンテナの後始末は、別のプロセスが続ける（待たない）ので、少し待つ
+for _ in $(seq 1 30); do docker ps -a --filter label=sbxd.session -q | grep -q . || break; sleep 0.5; done
 docker ps -a --filter label=sbxd.session -q | grep -q . && { echo "NG: コンテナが残っている" >&2; exit 1; }
+for _ in $(seq 1 10); do docker network ls --filter label=sbxd.session -q | grep -q . || break; sleep 0.5; done
 docker network ls --filter label=sbxd.session -q | grep -q . && { echo "NG: ネットワークが残っている" >&2; exit 1; }
 echo OK

@@ -142,9 +142,23 @@ def save_log(net, path):
             f.write(text)
 
 
-def stop(net):
-    """サンドボックスとプロキシのコンテナ、ネットワークを消す（なくてもエラーにしない）。"""
-    _docker("rm", "--force", box_name(net.session), check=False)     # シグナルで終わったときは、まだ動いている
-    _docker("rm", "--force", net.proxy, check=False)
-    _docker("rm", "--force", relay_name(net.session), check=False)
-    _docker("network", "rm", net.network, check=False)
+def stop_commands(net):
+    """後始末の docker のコマンド（サンドボックス、プロキシ、DB の中継のコンテナと、ネットワーク）。"""
+    return [["docker", "rm", "--force", box_name(net.session), net.proxy, relay_name(net.session)],
+            ["docker", "network", "rm", net.network]]
+
+
+def stop(net, detach=False):
+    """コンテナとネットワークを消す（なくてもエラーにしない）。
+
+    detach: シグナルで終わるとき。herdr などは、ペインを閉じるときに、プロセスグループごと終わらせるので、
+    後始末を、別のセッションのプロセスに任せて、待たない（このプロセスが途中で終わらされても、後始末は続く）。
+    """
+    commands = stop_commands(net)
+    if detach:
+        script = " ; ".join(" ".join(c) for c in commands)
+        subprocess.Popen(["sh", "-c", script], start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
+    for c in commands:
+        subprocess.run(c, capture_output=True)
