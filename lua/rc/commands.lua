@@ -1,14 +1,18 @@
-vim.api.nvim_create_user_command('NewDiary', function(opts)
-  local additional_day = tonumber(opts.args) or 0
-  local date = os.date("%Y%m%d", os.time() + (additional_day * 24 * 60 * 60)) -- YYYYMMDD_HHMMSS 形式
-  local diary_dir = os.getenv("DIARY_DIR")
-  if diary_dir then
-    local filename = diary_dir .. "/" .. date .. '.txt' -- 引数をプレフィックスとして結合、拡張子は任意
-    vim.cmd('edit ' .. filename)
-  else
-    print("undefined $DIARY_DIR.")
-  end
-end, { nargs = "?", desc = 'Create a new file with date' })
+-- $NOTES_DIR/<subdir>/YYYYMMDD.md を開く。引数は日付のオフセット（日）
+local function define_diary_command(name, subdir, desc)
+  vim.api.nvim_create_user_command(name, function(opts)
+    local additional_day = tonumber(opts.args) or 0
+    local date = os.date("%Y%m%d", os.time() + (additional_day * 24 * 60 * 60))
+    local notes_dir = os.getenv("NOTES_DIR")
+    if notes_dir then
+      vim.cmd('edit ' .. vim.fn.fnameescape(notes_dir .. "/" .. subdir .. "/" .. date .. '.md'))
+    else
+      print("undefined $NOTES_DIR.")
+    end
+  end, { nargs = "?", desc = desc })
+end
+define_diary_command('NewWorkDiary', 'work/diary', 'Open work diary (YYYYMMDD.md)')
+define_diary_command('NewPrivateDiary', 'private/diary', 'Open private diary (YYYYMMDD.md)')
 
 
 -- vsnipがjsonで定義が必要だが、複数行が入力しづらい。文字列をjsonように整形してくれる自作コマンド

@@ -51,6 +51,7 @@ export GOTELEMETRYDIR="$HOME/.local/state/go/telemetry"
 
 export XDG_DATA_HOME=$HOME/.local/share
 export PRIVATE_DOTFILES_DIR=$HOME/git/dotfiles-private
+export NOTES_DIR=$HOME/git/notes
 export MYVIMRC=$DOT_FILES/vimrc.vim
 export TERM=xterm-256color
 export RI="-f markdown"

@@ -80,10 +80,10 @@ vim.keymap.set('n', '<Plug>(finder)F', function()
   return ':lua require("telescope.builtin").find_files({cwd = vim.call("FindGitProjectRoot"), search_file = "'.. vim.fn.expand("<cword>") .. '"})<CR>'
 end, { expr = true, noremap = true, silent = true, nowait = true })
 vim.api.nvim_set_keymap('n', '<Plug>(finder)if', ':lua require("telescope.builtin").find_files({cwd = vim.call("InputPath")})<CR>', { noremap = true, silent = true, nowait = true })
-if os.getenv("WORK_MEMO_DIR") then
-  vim.api.nvim_set_keymap('n', '<Plug>(finder)M', ':lua require("telescope.builtin").find_files({cwd = "$WORK_MEMO_DIR/"})<CR>', { noremap = true, silent = true, nowait = true })
+if os.getenv("NOTES_DIR") then
+  vim.api.nvim_set_keymap('n', '<Plug>(finder)M', ':lua require("telescope.builtin").find_files({cwd = "$NOTES_DIR/"})<CR>', { noremap = true, silent = true, nowait = true })
+  vim.api.nvim_set_keymap('n', '<Plug>(finder)s', ':lua require("telescope.builtin").find_files({cwd = "$NOTES_DIR/tech/"})<CR>', { noremap = true, silent = true, nowait = true })
 end
-vim.api.nvim_set_keymap('n', '<Plug>(finder)s', ':lua require("telescope.builtin").find_files({cwd = "$PRIVATE_DOTFILES_DIR/source_memo/"})<CR>', { noremap = true, silent = true, nowait = true })
 vim.api.nvim_set_keymap('n', '<Plug>(finder)g', ':lua require("telescope.builtin").live_grep({cwd = vim.call("FindGitProjectRoot")})<CR>', { noremap = true, silent = true, nowait = true })
 vim.api.nvim_set_keymap('n', '<Plug>(finder)ig', ':lua require("telescope.builtin").live_grep({cwd = vim.call("InputPath")})<CR>', { noremap = true, silent = true, nowait = true })
 vim.api.nvim_set_keymap('n', '<Plug>(finder)G', ':lua require("telescope.builtin").grep_string({cwd = vim.call("FindGitProjectRoot")})<CR>', { noremap = true, silent = true, nowait = true })

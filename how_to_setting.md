@@ -64,7 +64,6 @@ touch ~/.zprofile.local
 
 ```shell
 export REPOS=$HOME/workspace:$HOME/git
-export WORK_MEMO_DIR="${メモディレクトリパス}"
 ```
 
 元の `.profile` がある場合は必要な内容を転記する。
@@ -140,10 +139,6 @@ gem install neovim
 ```
 
 ターミナルへの適用: https://qiita.com/park-jh/items/4358d2d33a78ec0a2b5c
-
-### [手動] 環境変数の設定
-
-- `WORK_MEMO_DIR` - 仕事関係のメモ用ディレクトリパスを `.zprofile.local` で設定（事前準備で未設定の場合）
 
 ---
 

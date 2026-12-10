@@ -1,0 +1,2 @@
+notes_repo: "git@github.com:rytkmt/notes.git"
+notes_dir: "{{ ansible_env.HOME }}/git/notes"
