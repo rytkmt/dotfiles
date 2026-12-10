@@ -1,0 +1,23 @@
+- name: Install mise
+  ansible.builtin.shell: |
+    curl -fsSL https://mise.run | sh
+  args:
+    creates: "{{ ansible_env.HOME }}/.local/bin/mise"
+
+- name: Ensure mise config directory exists
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.config/mise"
+    state: directory
+    mode: '0755'
+
+- name: Symlink mise config.toml
+  ansible.builtin.file:
+    src: "{{ ansible_env.HOME }}/git/dotfiles/mise/config.toml"
+    dest: "{{ ansible_env.HOME }}/.config/mise/config.toml"
+    state: link
+    force: true
+
+- name: Install mise tools
+  ansible.builtin.command:
+    cmd: "{{ ansible_env.HOME }}/.local/bin/mise install"
+  changed_when: false

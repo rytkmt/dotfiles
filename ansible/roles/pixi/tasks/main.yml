@@ -36,7 +36,7 @@
 
 - name: Create (or recreate broken) neovim python venv
   ansible.builtin.command:
-    cmd: "{{ ansible_env.HOME }}/.pixi/bin/python3 -m venv --clear {{ ansible_env.HOME }}/.venvs/neovim"
+    cmd: "{{ ansible_env.HOME }}/.local/bin/mise exec -- python3 -m venv --clear {{ ansible_env.HOME }}/.venvs/neovim"
   when: neovim_venv_check.rc != 0
 
 - name: Install python pip packages in neovim venv
@@ -46,27 +46,10 @@
       - neovim
     executable: "{{ ansible_env.HOME }}/.venvs/neovim/bin/pip3"
 
-# Node: global npm packages
-- name: Install global npm packages
-  ansible.builtin.command:
-    cmd: "{{ ansible_env.HOME }}/.pixi/bin/npm install -g {{ item.pkg }}"
-    creates: "{{ ansible_env.HOME }}/.pixi/envs/node/bin/{{ item.bin }}"
-  loop:
-    - { pkg: neovim,                         bin: neovim-node-host }
-    - { pkg: yarn,                           bin: yarn }
-    - { pkg: tree-sitter-cli,                bin: tree-sitter }
-    - { pkg: jsonlint,                       bin: jsonlint }
-    - { pkg: json-refs,                      bin: json-refs }
-    - { pkg: yaml-language-server,           bin: yaml-language-server }
-    - { pkg: "@vtsls/language-server",       bin: vtsls }
-    - { pkg: vscode-langservers-extracted,   bin: vscode-css-language-server }
-    - { pkg: "@olrtg/emmet-language-server", bin: emmet-language-server }
-    - { pkg: "@bitwarden/cli",               bin: bw }
-
 # Go: go install packages
 - name: Install go packages
   ansible.builtin.shell: |
-    {{ ansible_env.HOME }}/.pixi/bin/go install {{ item.pkg }}
+    {{ ansible_env.HOME }}/.local/bin/mise exec -- go install {{ item.pkg }}
   args:
     creates: "{{ ansible_env.HOME }}/.local/bin/{{ item.bin }}"
   environment:

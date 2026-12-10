@@ -24,9 +24,9 @@ fi
 if [ -d "$HOME/.cargo/bin" ] ; then
   PATH="$HOME/.cargo/bin:$PATH"
 fi
-# pixi envs (npm global etc.)
-if [ -d "$HOME/.pixi/envs/node/bin" ] ; then
-  PATH="$HOME/.pixi/envs/node/bin:$PATH"
+# mise shims（非対話シェル向け。対話シェルは .zshrc の mise activate が担う）
+if [ -d "$HOME/.local/share/mise/shims" ] ; then
+  PATH="$HOME/.local/share/mise/shims:$PATH"
 fi
 # luarocks
 if [ -d "$HOME/.luarocks/bin" ] ; then
