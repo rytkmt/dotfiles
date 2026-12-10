@@ -26,6 +26,22 @@ def is_under(path, parent):
     return path == parent or parent in path.parents
 
 
+# 見せてはいけないものの中でも、設定ファイルの [mounts] で、例外として見せてよいもの（ホームからの相対パス）
+DENIED_EXCEPTIONS = (".kiro/outputs", "git/dotfiles-private/kiro/references")   # Kiro の成果物、steering が読む手順のメモ
+
+
+def mount_denied_reason(path, home):
+    """設定ファイルの [mounts] ro / rw に書いたものが、見せてはいけないものなら、その理由（例外は許す）。"""
+    home = Path(os.path.realpath(home))
+    for c in {Path(os.path.abspath(path)), Path(os.path.realpath(path))}:
+        if any(is_under(c, Path(os.path.realpath(home / e))) or is_under(c, home / e) for e in DENIED_EXCEPTIONS):
+            continue
+        reason = denied_reason(c, home)
+        if reason:
+            return reason
+    return None
+
+
 def denied_reason(path, home):
     """path が、秘密の置き場に当たるか、それを含むなら、その理由。問題なければ None。"""
     home = Path(os.path.realpath(home))

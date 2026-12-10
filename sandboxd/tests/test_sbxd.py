@@ -87,10 +87,30 @@ class BuildRunArgsTest(unittest.TestCase):
         self.assertIn(f"{self.wt}:{self.wt}:rw", pairs(a, "-v"))
         self.assertEqual(pairs(a, "--workdir"), [self.wt])
 
-    def test_config_mounts_expand_home(self):
-        a = self.build(Config(ro=["~/.zshrc"], rw=["~/out"]))
-        self.assertIn("/home/u/.zshrc:/home/u/.zshrc:ro", pairs(a, "-v"))
-        self.assertIn("/home/u/out:/home/u/out:rw", pairs(a, "-v"))
+    def test_config_mounts_expand_home_glob_links_missing_and_denied(self):
+        home = Path(self._tmp.name) / "home"
+        (home / ".zsh").mkdir(parents=True)
+        (home / ".zsh/a.zsh").write_text("")
+        (home / ".zsh/b.zsh").write_text("")
+        (home / "real.conf").write_text("")
+        os.symlink(home / "real.conf", home / ".zshrc")
+        (home / "out").mkdir()
+        (home / ".ssh").mkdir()
+        (home / ".kiro/outputs").mkdir(parents=True)
+        warnings = []
+        a = build_run_args([self.wt], Config(ro=["~/.zshrc", "~/.zsh/*.zsh", "~/none"], rw=["~/out", "~/.kiro/outputs"]),
+                           home, {}, 1000, 1001, warn=warnings.append)
+        v = pairs(a, "-v")
+        self.assertIn(f"{home}/real.conf:{home}/.zshrc:ro", v)          # リンクは実体を見せる
+        self.assertIn(f"{home}/.zsh/a.zsh:{home}/.zsh/a.zsh:ro", v)
+        self.assertIn(f"{home}/.zsh/b.zsh:{home}/.zsh/b.zsh:ro", v)
+        self.assertIn(f"{home}/out:{home}/out:rw", v)
+        self.assertIn(f"{home}/.kiro/outputs:{home}/.kiro/outputs:rw", v)  # ~/.kiro の中の例外
+        self.assertFalse([x for x in v if "/none" in x])
+        self.assertTrue(any("~/none" in w for w in warnings))
+        for bad in (Config(ro=["~/.ssh"]), Config(rw=["~/.kiro"]), Config(ro=["~"])):
+            with self.subTest(bad=bad), self.assertRaises(SbxdError):
+                build_run_args([self.wt], bad, home, {}, 1, 1)
 
     def test_pass_env_only_when_set(self):
         a = self.build(Config(pass_env=["EDITOR", "UNSET"]), environ={"EDITOR": "nvim"})
@@ -146,6 +166,24 @@ class HomeIntermediateTest(unittest.TestCase):
                                extra=["-v", "/s:/home/u/.local/share/kiro-cli:rw"])
         self.assertIn("/home/u/.local:uid=1000,gid=1001,mode=0700", pairs(a, "--tmpfs"))
         self.assertLess(a.index("/home/u/.local:uid=1000,gid=1001,mode=0700"), a.index("--workdir"))
+
+
+class NestedMountPointTest(unittest.TestCase):
+    def test_creates_points_inside_other_binds_as_user(self):
+        from sandboxd.dockerargs import prepare_nested_mount_points
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "kiro").mkdir()
+            (d / "outputs").mkdir()
+            (d / "theme.json").write_text("{}")
+            args = ["-v", f"{d}/kiro:/home/u/.kiro:rw", "-v", f"{d}/outputs:/home/u/.kiro/outputs:rw",
+                    "-v", f"{d}/theme.json:/home/u/.kiro/settings/theme.json:ro", "-v", f"{d}/outputs:/home/u/other:rw",
+                    "-v", "vol:/home/u/.kiro/vol:rw"]
+            created = prepare_nested_mount_points(args)
+            self.assertEqual(created, [d / "kiro/outputs", d / "kiro/settings/theme.json"])
+            self.assertTrue((d / "kiro/outputs").is_dir())
+            self.assertTrue((d / "kiro/settings/theme.json").is_file())
+            self.assertEqual(prepare_nested_mount_points(args), [])        # 2回目は何もしない
 
 
 class PathEnvTest(unittest.TestCase):

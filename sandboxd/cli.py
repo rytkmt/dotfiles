@@ -10,8 +10,8 @@ from pathlib import Path
 
 from .build import ensure_image, image_tag
 from .config import SbxdError, load_config
-from .dockerargs import build_run_args, expand, path_env
-from . import agents, credentials, database, links, network
+from .dockerargs import build_run_args, expand, path_env, prepare_nested_mount_points
+from . import agents, credentials, database, links, network, pick, profiles
 from . import session as tmux_session
 from .ruby import cache_root, detect_version, prepare, ruby_bin_dir, ruby_run_args
 
@@ -21,6 +21,8 @@ def _common_args(p):
                    help="見せる worktree（複数可。1つ目が作業ディレクトリ）")
     p.add_argument("--mode", choices=network.MODES, default="enforce",
                    help="プロキシのモード。enforce: 許可リスト外を拒否（既定）、log: 全て通して記録（許可リストの洗い出し用）")
+    p.add_argument("--profile", metavar="NAME", help="このプロファイルだけを、すべての worktree に使う（既定は worktree の名前で選ぶ）")
+    p.add_argument("-v", "--verbose", action="store_true", help="見せるもの・見せないものの要約を表示する")
     p.add_argument("--dry-run", action="store_true", help="docker を実行せず、引数を表示する")
 
 
@@ -118,9 +120,23 @@ def prepare_state(pairs):
 def run(args, environ=None, home=None):
     environ = os.environ if environ is None else environ
     home = Path(home or Path.home())
-    config = load_config()
     uid, gid = os.getuid(), os.getgid()
     warn = lambda m: print(f"sbxd: {m}", file=sys.stderr)    # noqa: E731
+    if not environ.get("SBXD_CONFIG") and not environ.get("SBXD_PROFILE_DIR") and not args.dry_run:
+        for copied in profiles.copy_legacy_config(home / ".config/sbxd", home / ".config/sbx"):
+            warn(f"sbx の設定を、初回だけコピーしました: {copied}（以後は同期しません）")
+    config = load_config()
+    tty = sys.stdin.isatty()
+    if not args.worktree:
+        if args.exec or not tty:
+            raise SbxdError("-w で worktree を指定してください（端末があれば、-w なしで fzf から選べます）")
+        args.worktree = pick.pick_worktrees(Path.cwd(), environ, home)
+    for wt in args.worktree:
+        if not Path(os.path.expanduser(wt)).is_dir():
+            raise SbxdError(f"{wt}: ディレクトリではありません")
+    applied = profiles.resolve_profiles([os.path.realpath(os.path.expanduser(w)) for w in args.worktree], args.profile,
+                                        profiles.profile_dir(environ, home))
+    config, extra_rw, db_files = profiles.apply_profiles(config, applied)
     if args.dry_run:
         image = image_tag()
     else:
@@ -131,7 +147,13 @@ def run(args, environ=None, home=None):
     session = network.new_session()
     net = network.Net(session, *network.names(session))
     run_dir = credentials.run_dir_path(session, environ)
-    worktrees = [os.path.realpath(w) for w in args.worktree]
+    worktrees = list(dict.fromkeys(os.path.realpath(os.path.expanduser(w)) for w in args.worktree))
+    for rw in extra_rw:                          # プロファイルの [mounts] rw（書き込み可の worktree として足す）
+        path = os.path.realpath(expand(rw, home))
+        if not os.path.isdir(path):
+            warn(f"見つからないため無視します: プロファイルの [mounts] rw の {rw}")
+        elif path not in worktrees:
+            worktrees.append(path)
 
     extra = network.sandbox_args(net) + credentials.run_args(run_dir, config.gitlab_host)
     agent = agents.get(config.agent_name)
@@ -156,25 +178,41 @@ def run(args, environ=None, home=None):
             if not args.dry_run:
                 raise
             db_user = "<専用ロール>"
-        targets = database.find_targets(worktrees, config.db.settings_files) if config.db.settings_files else []
+        targets = []
+        for wt, files in db_files:               # プロファイルの settings_files は、その worktree にだけ
+            for t in database.find_targets([wt] if wt else worktrees, files):
+                if t not in targets:
+                    targets.append(t)
         slots = database.slot_dir(environ, home)
         extra += database.sandbox_args(session, config.db, worktrees[0], slots)
         extra += database.override_mount_args(run_dir, targets) + exposed_bin_args()
         path_dirs.append(EXPOSED_DIR)
         db_relay = database.relay_run_args(net.network, session, image, config.db, db_user, uid, gid)
     mounted = [*worktrees, *(os.path.realpath(expand(p, home)) for p in (*config.ro, *config.rw))]
-    link_args, _, _ = links.link_mount_args(worktrees, config.link_exclude, mounted, home, skip_targets=targets or [])
-    extra += link_args          # 除外・見せなかったリンクの一覧は、sbxd show（T10）で出す
+    link_args, excluded_links, skipped_links = links.link_mount_args(worktrees, config.link_exclude, mounted, home,
+                                                                     skip_targets=targets or [])
+    extra += link_args
+    if args.verbose or args.dry_run:
+        summary = [f"プロファイル: {', '.join(f'{n}（{wt.name if wt else 'すべて'}）' for n, wt, _ in applied) or '(なし)'}",
+                   f"書き込み可の worktree: {', '.join(worktrees)}",
+                   f"見せるリンク先: {len(link_args) // 2} 件 / 除外したリンク: {', '.join(excluded_links) or '(なし)'}"]
+        if config.db:
+            summary.append(f"DB: 専用ロール、{config.db.database_prefix}{config.db.slot_min}〜{config.db.slot_max} と postgres、"
+                           f"差し替える設定ファイル: {len(targets or [])} 件")
+        if config.gitlab_host:
+            summary.append(f"GitLab: {config.gitlab_host}")
+        summary += [f"見せなかったリンク: {x}" for x in skipped_links]
+        for line in summary:
+            print(f"[sbxd] {line}", file=sys.stderr)
     extra += ["--env", f"PATH={path_env(*path_dirs)}"]
-    tty = sys.stdin.isatty()
     if args.exec:
         command = args.command
     else:
         if not tty and not args.dry_run:
             raise SbxdError("端末がありません（tmux を開けません）。コマンドを実行するだけなら、sbxd exec を使ってください")
         command = tmux_session.tmux_command(agent.command(args.agent_args), window_name=agents_window_name(config.agent_name))
-    docker_args = build_run_args(args.worktree, config, home, environ, uid, gid,
-                                 image=image, command=command, extra=extra, tty=args.dry_run or tty)
+    docker_args = build_run_args(worktrees, config, home, environ, uid, gid,
+                                 image=image, command=command, extra=extra, tty=args.dry_run or tty, warn=warn)
     if args.dry_run:
         cmds = [network.network_create_args(net), network.proxy_run_args(net, image, args.mode, allowlist, uid, gid),
                 network.proxy_connect_args(net)]
@@ -194,6 +232,7 @@ def run(args, environ=None, home=None):
         if db_relay:
             database.slot_dir(environ, home).mkdir(parents=True, exist_ok=True)
             database.write_overrides(run_dir, targets, db_user, db_password)
+        prepare_nested_mount_points(docker_args)
         net_started = network.start(session, image, args.mode, allowlist, uid, gid, db_relay=db_relay)
         return subprocess.call(["docker", *docker_args])
     finally:

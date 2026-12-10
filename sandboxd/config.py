@@ -36,7 +36,8 @@ class Config:
     agent_name: str = None                           # コンテナの中で動かす AI エージェント（既定は kiro）
     agent_settings: dict = field(default_factory=dict)   # [agent] の name 以外（エージェントごとに解釈する）
     link_exclude: list = field(default_factory=list)     # 見せないリンクのキーワード（production と staging は常に除外）
-    bundle_cache: str = "bind"                       # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
+    bundle_cache: str = "bind"
+    lemonade: str = None                             # ホストの lemonade（[lemonade] を書いたとき。使うのは T12）                       # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
 
 
 def config_path():
@@ -79,11 +80,21 @@ def parse_db(table, source):
     return db
 
 
+def parse_gitlab_table(table, source):
+    """[gitlab] の (host, token_env)。"""
+    host, token_env = table.get("host"), table.get("token_env", "GITLAB_TOKEN")
+    if not (isinstance(host, str) and re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", host)):
+        raise SbxdError(f"{source}: [gitlab] host は、ホスト名（gitlab.example.com など）にしてください")
+    if not (isinstance(token_env, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token_env)):
+        raise SbxdError(f"{source}: [gitlab] token_env は、環境変数の名前にしてください")
+    return host, token_env
+
+
 def parse_config(data, source="config"):
-    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell"}
+    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "lemonade"}
     if unknown:
         raise SbxdError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
-    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell"):
+    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "lemonade"):
         if not isinstance(data.get(name, {}), dict):
             raise SbxdError(f"{source}: [{name}] はテーブルにしてください")
     env, mounts, cache = data.get("env", {}), data.get("mounts", {}), data.get("cache", {})
@@ -98,11 +109,15 @@ def parse_config(data, source="config"):
     bundle_cache = cache.get("bundle", "bind")
     if bundle_cache not in ("bind", "volume"):
         raise SbxdError(f"{source}: [cache] bundle は、bind か volume にしてください")
-    host, token_env = gitlab.get("host"), gitlab.get("token_env", "GITLAB_TOKEN")
-    if "host" in gitlab and not (isinstance(host, str) and re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", host)):
-        raise SbxdError(f"{source}: [gitlab] host は、ホスト名（gitlab.example.com など）にしてください")
+    host, token_env = parse_gitlab_table(gitlab, source) if "host" in gitlab else (None, gitlab.get("token_env", "GITLAB_TOKEN"))
     if not (isinstance(token_env, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token_env)):
         raise SbxdError(f"{source}: [gitlab] token_env は、環境変数の名前にしてください")
+    lemonade = data.get("lemonade", {})
+    if set(lemonade) - {"path"}:
+        raise SbxdError(f"{source}: [lemonade] の知らない項目です: {', '.join(sorted(set(lemonade) - {'path'}))}")
+    lemonade_path = lemonade.get("path", "~/.local/bin/lemonade") if "lemonade" in data else None
+    if lemonade_path is not None and not (isinstance(lemonade_path, str) and lemonade_path.startswith(("/", "~/"))):
+        raise SbxdError(f"{source}: [lemonade] path は、/ か ~/ で始まるパスにしてください")
     shell = data.get("shell", {}).get("path")
     if shell is not None and not (isinstance(shell, str) and shell.startswith("/")):
         raise SbxdError(f"{source}: [shell] path は、絶対パスにしてください")
@@ -123,7 +138,7 @@ def parse_config(data, source="config"):
                   db=parse_db(db_table, source) if "db" in data else None,
                   link_exclude=_str_list(links, "exclude", source, "links"),
                   agent_name=agent_name, agent_settings=agent,
-                  gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache)
+                  gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache, lemonade=lemonade_path)
 
 
 def load_config(path=None):

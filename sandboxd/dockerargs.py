@@ -1,4 +1,5 @@
 """docker run の引数の組み立て。標準の守りを必ず付け、Docker のソケットのバインドは拒否する。"""
+import glob
 import os
 from pathlib import Path
 
@@ -52,6 +53,29 @@ def check_bind(path):
         raise SbxdError(reason)
 
 
+def home_mounts(entries, home, mode, label):
+    """[mounts] ro（rw）の各項目の docker run の引数と、警告。~ と glob を展開し、リンクは実体を見せる。
+
+    ないものは無視する（docker に作らせると、ホストに root のものができる）。見せてはいけないもの（~/.ssh など）はエラー。
+    """
+    from .links import mount_denied_reason
+    args, warnings = [], []
+    for entry in entries:
+        pattern = expand(entry, home)
+        matches = sorted(glob.glob(pattern)) if any(ch in pattern for ch in "*?[") else [pattern]
+        matches = [m for m in matches if os.path.exists(m)]
+        if not matches:
+            warnings.append(f"見つからないため無視します: [mounts] {label} の {entry}")
+            continue
+        for m in matches:
+            reason = mount_denied_reason(m, home)
+            if reason:
+                raise SbxdError(f"[mounts] {label} の {entry}（{m}）: {reason}")
+            check_bind(m)
+            args += ["-v", f"{os.path.realpath(m)}:{os.path.abspath(m)}:{mode}"]
+    return args, warnings
+
+
 def _bind(src, mode):
     return ["-v", f"{src}:{src}:{mode}"]
 
@@ -70,6 +94,44 @@ def mount_destinations(args):
                 if key in ("destination", "dst", "target"):
                     dests.append(v)
     return dests
+
+
+def bind_pairs(args):
+    """引数の -v のうち、ホストのパスをバインドするものの (ホストのパス, コンテナ内のパス)。"""
+    out = []
+    for flag, value in zip(args, args[1:]):
+        if flag == "-v":
+            parts = value.split(":")
+            if len(parts) >= 2 and parts[0].startswith("/"):
+                out.append((Path(parts[0]), Path(parts[1])))
+    return out
+
+
+def prepare_nested_mount_points(args):
+    """ほかのバインドの中にあるマウント先を、ホスト側に、先に作っておく（ディレクトリか空のファイル）。
+
+    docker は、バインドの中のマウント先がなければ、ホスト側に root の所有で作る（~/.kiro のバインドの中の
+    ~/.kiro/outputs など）。作ったもの（ホストのパス）を返す。
+    """
+    pairs = bind_pairs(args)
+    created = []
+    for src, dest in pairs:
+        parents = [(s, d) for s, d in pairs if d != dest and d in dest.parents]
+        if not parents:
+            continue
+        outer_src, outer_dest = max(parents, key=lambda p: len(p[1].parts))     # いちばん内側のバインド
+        if not outer_src.is_dir():
+            continue
+        point = outer_src / dest.relative_to(outer_dest)
+        if point.exists() or point.is_symlink():
+            continue
+        point.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if src.is_dir():
+            point.mkdir(mode=0o700)
+        else:
+            point.touch(mode=0o600)
+        created.append(point)
+    return created
 
 
 def home_intermediate_tmpfs(args, home, uid, gid):
@@ -96,7 +158,8 @@ def home_intermediate_tmpfs(args, home, uid, gid):
     return [a for t in targets for a in ("--tmpfs", f"{t}:uid={uid},gid={gid},mode=0700")]
 
 
-def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, command=None, extra=(), tty=True):
+def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, command=None, extra=(), tty=True,
+                   warn=lambda msg: None):
     """docker run の引数（"docker" は含まない）。worktrees の1つ目が作業ディレクトリ。"""
     if not worktrees:
         raise SbxdError("-w に、worktree を1つ以上指定してください")
@@ -114,14 +177,11 @@ def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, comm
     for name in config.pass_env:
         if name in environ:
             args += ["--env", f"{name}={environ[name]}"]
-    for raw in config.ro:
-        src = expand(raw, home)
-        check_bind(src)
-        args += _bind(src, "ro")
-    for raw in config.rw:
-        src = expand(raw, home)
-        check_bind(src)
-        args += _bind(src, "rw")
+    for entries, mode, label in ((config.ro, "ro", "ro"), (config.rw, "rw", "rw")):
+        mount_args, warnings = home_mounts(entries, home, mode, label)
+        args += mount_args
+        for w in warnings:
+            warn(w)
     for wt in worktrees:
         src = os.path.realpath(expand(wt, home))
         if not os.path.isdir(src):
