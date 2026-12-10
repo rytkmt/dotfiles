@@ -28,10 +28,6 @@ fi
 if [ -d "$HOME/.local/share/mise/shims" ] ; then
   PATH="$HOME/.local/share/mise/shims:$PATH"
 fi
-# pixi envs (npm global etc.)
-if [ -d "$HOME/.pixi/envs/node/bin" ] ; then
-  PATH="$HOME/.pixi/envs/node/bin:$PATH"
-fi
 # luarocks
 if [ -d "$HOME/.luarocks/bin" ] ; then
   PATH="$HOME/.luarocks/bin:$PATH"

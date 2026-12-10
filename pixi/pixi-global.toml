@@ -9,15 +9,6 @@ python = "python"
 python3 = "python3"
 pip = "pip"
 
-[envs.node]
-channels = ["conda-forge"]
-[envs.node.dependencies]
-nodejs = ">=26"
-[envs.node.exposed]
-node = "node"
-npm = "npm"
-npx = "npx"
-
 [envs.lua]
 channels = ["conda-forge"]
 [envs.lua.dependencies]

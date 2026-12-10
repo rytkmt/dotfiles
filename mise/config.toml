@@ -3,3 +3,16 @@
 [tools]
 go = "latest"
 deno = "latest"
+node = "latest"
+
+# グローバル npm パッケージ（mise の npm backend で管理）
+"npm:neovim" = "latest"
+"npm:yarn" = "latest"
+"npm:tree-sitter-cli" = "latest"
+"npm:jsonlint" = "latest"
+"npm:json-refs" = "latest"
+"npm:yaml-language-server" = "latest"
+"npm:@vtsls/language-server" = "latest"
+"npm:vscode-langservers-extracted" = "latest"
+"npm:@olrtg/emmet-language-server" = "latest"
+"npm:@bitwarden/cli" = "latest"
