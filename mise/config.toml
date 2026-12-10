@@ -8,7 +8,7 @@ python = "latest"
 
 # グローバル npm パッケージ（mise の npm backend で管理）
 "npm:neovim" = "latest"
-"npm:yarn" = "latest"
+"npm:corepack" = "latest"
 "npm:tree-sitter-cli" = "latest"
 "npm:jsonlint" = "latest"
 "npm:json-refs" = "latest"
