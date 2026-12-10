@@ -36,7 +36,7 @@
 
 - name: Create (or recreate broken) neovim python venv
   ansible.builtin.command:
-    cmd: "{{ ansible_env.HOME }}/.pixi/bin/python3 -m venv --clear {{ ansible_env.HOME }}/.venvs/neovim"
+    cmd: "{{ ansible_env.HOME }}/.local/bin/mise exec -- python3 -m venv --clear {{ ansible_env.HOME }}/.venvs/neovim"
   when: neovim_venv_check.rc != 0
 
 - name: Install python pip packages in neovim venv

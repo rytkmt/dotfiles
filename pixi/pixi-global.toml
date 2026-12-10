@@ -1,13 +1,4 @@
 version = 1
-[envs.python]
-channels = ["conda-forge"]
-[envs.python.dependencies]
-python = ">=3.12"
-pip = "*"
-[envs.python.exposed]
-python = "python"
-python3 = "python3"
-pip = "pip"
 
 [envs.lua]
 channels = ["conda-forge"]

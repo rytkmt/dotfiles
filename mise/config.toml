@@ -4,6 +4,7 @@
 go = "latest"
 deno = "latest"
 node = "latest"
+python = "latest"
 
 # グローバル npm パッケージ（mise の npm backend で管理）
 "npm:neovim" = "latest"
