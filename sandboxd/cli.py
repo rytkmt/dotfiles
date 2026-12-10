@@ -11,7 +11,7 @@ from pathlib import Path
 from .build import ensure_image, image_tag
 from .config import SbxdError, load_config
 from .dockerargs import build_run_args, expand, path_env, prepare_nested_mount_points
-from . import agents, credentials, database, herdr, links, network, pick, profiles
+from . import agents, cleanup, credentials, database, herdr, links, network, pick, profiles
 from . import session as tmux_session
 from .ruby import cache_root, detect_version, prepare, ruby_bin_dir, ruby_run_args
 
@@ -31,7 +31,7 @@ def parse_args(argv):
                                 description="Docker で隔離した環境で、AI エージェント（Kiro）を動かす。コンテナの中で tmux を"
                                             "開き、1つ目のウィンドウでエージェントを、2つ目でシェルを開く。tmux を抜けると、コンテナは終わる。",
                                 epilog="ほかのサブコマンド: sbxd exec -w WORKTREE -- COMMAND（コマンドを1つ実行する）、"
-                                       "sbxd show（コンテナの中で、書き込み可の worktree を表示する）、sbxd build [--force]、"
+                                       "sbxd show（コンテナの中で、書き込み可の worktree を表示する）、sbxd clean（強制終了の残骸を消す）、sbxd build [--force]、"
                                        "sbxd prepare VERSION。")
     _common_args(p)
     p.add_argument("agent_args", nargs="*", metavar="AGENT_ARGS", help="エージェントに渡す引数（-- の後ろ。最初の指示など）")
@@ -66,6 +66,22 @@ def run_prepare(args):
     image, _ = ensure_image()
     done = prepare(args.version, cache_root(), image, os.getuid(), os.getgid())
     print(f"Ruby {args.version} を{'入れました' if done else '入れ済みです'}")
+    return 0
+
+
+def parse_clean_args(argv):
+    p = argparse.ArgumentParser(prog="sbxd clean", description="強制終了などで残った、コンテナ、ネットワーク、秘密の一時"
+                                "ディレクトリを消す（動いているセッションのものは消さない）。sbxd の起動時にも、自動で行う。")
+    p.add_argument("--dry-run", action="store_true", help="消さずに、消すものを表示する")
+    return p.parse_args(argv)
+
+
+def run_clean(args):
+    removed = cleanup.clean(os.environ, dry_run=args.dry_run)
+    for item in removed:
+        print(("消します: " if args.dry_run else "消しました: ") + item)
+    if not removed:
+        print("残骸はありません")
     return 0
 
 
@@ -242,6 +258,9 @@ def run(args, environ=None, home=None):
     install_exit_signals()
     net_started = mirror = None
     try:
+        removed = cleanup.clean(environ)         # 前に強制終了したセッションの残骸を、先に掃除する
+        if removed:
+            warn(f"前のセッションの残骸を掃除しました: {len(removed)} 件")
         agent.prepare(environ, home, config.agent_settings, warn=warn)
         prepare_state(state_pairs)
         credentials.create_run_dir(session, environ)
@@ -274,6 +293,8 @@ def main(argv=None):
             return run_build(parse_build_args(argv[1:]))
         if argv and argv[0] == "prepare":
             return run_prepare(parse_prepare_args(argv[1:]))
+        if argv and argv[0] == "clean":
+            return run_clean(parse_clean_args(argv[1:]))
         if argv and argv[0] == "exec":
             return run(parse_exec_args(argv[1:]))
         if argv and argv[0] == "show":

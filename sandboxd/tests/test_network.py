@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 import unittest
@@ -24,7 +25,8 @@ class NetworkArgsTest(unittest.TestCase):
     def test_network_is_internal_and_labeled(self):
         a = network.network_create_args(self.net)
         self.assertIn("--internal", a)
-        self.assertEqual(pairs(a, "--label"), ["sbxd.session=ab12"])
+        self.assertEqual(pairs(a, "--label")[0], "sbxd.session=ab12")
+        self.assertTrue(pairs(a, "--label")[1].startswith(f"sbxd.owner={os.getpid()}:"))
 
     def test_proxy_container(self):
         a = network.proxy_run_args(self.net, "sbxd:x", "enforce", "/h/allowlist.txt", 1000, 1001)
@@ -48,7 +50,8 @@ class NetworkArgsTest(unittest.TestCase):
         a = network.sandbox_args(self.net)
         self.assertEqual(pairs(a, "--network"), ["sbxd-ab12"])
         self.assertEqual(pairs(a, "--name"), ["sbxd-box-ab12"])
-        self.assertEqual(pairs(a, "--label"), ["sbxd.session=ab12"])
+        self.assertEqual(pairs(a, "--label")[0], "sbxd.session=ab12")
+        self.assertTrue(pairs(a, "--label")[1].startswith(f"sbxd.owner={os.getpid()}:"))
         env = pairs(a, "--env")
         self.assertIn("HTTPS_PROXY=http://sbxd-proxy-ab12:3128", env)
         self.assertIn("https_proxy=http://sbxd-proxy-ab12:3128", env)

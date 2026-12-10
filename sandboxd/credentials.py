@@ -38,6 +38,8 @@ def create_run_dir(session, environ):
     os.chmod(base, 0o700)
     path = base / session
     path.mkdir(mode=0o700)
+    from .cleanup import write_owner           # 強制終了のあとの掃除（sbxd clean）が、持ち主を確かめるための印
+    write_owner(path)
     (path / "secrets").mkdir(mode=0o700)
     return path
 

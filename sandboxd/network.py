@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import SbxdError
+from .cleanup import owner_label_args
 from .database import relay_name
 
 PROXY_PORT = 3128
@@ -57,14 +58,14 @@ def ensure_allowlist(directory, legacy):
 
 
 def network_create_args(net):
-    return ["network", "create", "--internal", "--label", f"{LABEL}={net.session}", net.network]
+    return ["network", "create", "--internal", "--label", f"{LABEL}={net.session}", *owner_label_args(), net.network]
 
 
 def proxy_run_args(net, image, mode, allowlist, uid, gid):
     if mode not in MODES:
         raise SbxdError(f"--mode は {' か '.join(MODES)} にしてください")
     return ["run", "--detach", "--init", "--name", net.proxy, "--network", net.network,
-            "--label", f"{LABEL}={net.session}",
+            "--label", f"{LABEL}={net.session}", *owner_label_args(),
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only",
             "--pids-limit", "256", "--user", f"{uid}:{gid}", "--tmpfs", "/tmp",
             "-v", f"{PROXY_SRC}:/opt/sbxd/egress_proxy.py:ro",
@@ -81,6 +82,7 @@ def sandbox_args(net):
     """サンドボックスの docker run の引数（ネットワークとプロキシの環境変数）。"""
     url = f"http://{net.proxy}:{PROXY_PORT}"
     return ["--network", net.network, "--name", box_name(net.session), "--label", f"{LABEL}={net.session}",
+            *owner_label_args(),
             "--env", f"HTTPS_PROXY={url}", "--env", f"https_proxy={url}",
             "--env", f"HTTP_PROXY={url}", "--env", f"http_proxy={url}",
             "--env", "NO_PROXY=localhost,127.0.0.1", "--env", "no_proxy=localhost,127.0.0.1"]

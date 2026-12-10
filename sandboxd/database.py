@@ -13,6 +13,7 @@ import stat
 import tomllib
 from pathlib import Path
 
+from .cleanup import owner_label_args
 from .config import SbxdError
 
 RELAY_SRC = Path(__file__).resolve().parent / "relay_out.py"
@@ -127,7 +128,7 @@ def relay_run_args(net_name, session, image, db, pg_user, uid, gid):
     """中継のコンテナ（内部ネットワークで起動し、あとで外向きにもつなぐ）の docker run の引数。"""
     databases = [a for name in allowed_databases(db) for a in ("--pg-database", name)]
     return ["run", "--detach", "--init", "--name", relay_name(session), "--network", net_name,
-            "--label", f"sbxd.session={session}",
+            "--label", f"sbxd.session={session}", *owner_label_args(),
             "--add-host", f"{db.host}:host-gateway",
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only",
             "--pids-limit", "256", "--user", f"{uid}:{gid}", "--tmpfs", "/tmp",
