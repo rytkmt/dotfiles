@@ -112,6 +112,16 @@ class BuildRunArgsTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(SbxdError):
                 build_run_args([self.wt], bad, home, {}, 1, 1)
 
+    def test_terminal_env_is_always_passed_when_set(self):
+        a = self.build(environ={"TERM": "xterm-256color", "COLORTERM": "truecolor", "TZ": "Asia/Tokyo", "USER": "u",
+                                "LOGNAME": "u", "SECRET_THING": "x", "LANG": "ja_JP.UTF-8"})
+        env = pairs(a, "--env")
+        for want in ("TERM=xterm-256color", "COLORTERM=truecolor", "TZ=Asia/Tokyo", "USER=u", "LOGNAME=u"):
+            self.assertIn(want, env)
+        self.assertNotIn("SECRET_THING=x", env)
+        self.assertIn("LANG=C.UTF-8", env)                  # ホストの LANG（コンテナにないロケール）は渡さない
+        self.assertFalse([e for e in self.build(environ={}) and pairs(self.build(environ={}), "--env") if e.startswith("TERM=")])
+
     def test_pass_env_only_when_set(self):
         a = self.build(Config(pass_env=["EDITOR", "UNSET"]), environ={"EDITOR": "nvim"})
         self.assertIn("EDITOR=nvim", pairs(a, "--env"))

@@ -16,6 +16,9 @@ PIDS_LIMIT = 512
 DOCKER_SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")
 
 
+# ホストの環境から、常に渡す環境変数（秘密ではない、端末と時刻と利用者の情報）。TERM と COLORTERM がないと、tmux と nvim が
+# 8 色の端末として動き、カラースキームが崩れる（docker run の --tty は、TERM を xterm にする）。LANG は、C.UTF-8 に固定する
+BASE_PASS_ENV = ("TERM", "COLORTERM", "TZ", "USER", "LOGNAME")
 BASE_PATH = ("/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin")
 
 
@@ -174,7 +177,7 @@ def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, comm
             "--env", "LANG=C.UTF-8",       # ロケールがないと、Ruby などが US-ASCII で読む（日本語を含むファイルで失敗する）
             "--tmpfs", f"{home}:uid={uid},gid={gid},mode=0700",
             "-v", f"{SHIMS_SRC}:{SHIMS_DIR}:ro"]
-    for name in config.pass_env:
+    for name in (*BASE_PASS_ENV, *(n for n in config.pass_env if n not in BASE_PASS_ENV)):
         if name in environ:
             args += ["--env", f"{name}={environ[name]}"]
     for entries, mode, label in ((config.ro, "ro", "ro"), (config.rw, "rw", "rw")):
