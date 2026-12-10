@@ -133,6 +133,15 @@ def start(session, image, mode, allowlist, uid, gid, db_relay=None, relay_port=5
     return net
 
 
+def gateway(net):
+    """内部ネットワークのゲートウェイ IP（ホストの側。コンテナから、ホストのプロセスに届く唯一のアドレス）。"""
+    r = _docker("network", "inspect", net.network, "--format", "{{(index .IPAM.Config 0).Gateway}}")
+    ip = r.stdout.strip()
+    if not ip:
+        raise SbxdError(f"{net.network}: ゲートウェイの IP が分かりません")
+    return ip
+
+
 def save_log(net, path):
     """プロキシの記録（許可リストの洗い出しなどに使う）を、ファイルへ追記する。"""
     r = _docker("logs", net.proxy, check=False)

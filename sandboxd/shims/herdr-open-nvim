@@ -1,0 +1,11 @@
+#!/bin/bash
+# sbxd の置き換え: コンテナの中からは herdr に届かないので（ソケットを見せていない）、ホストの herdr-open-nvim の代わりに、
+# コンテナの中の tmux で、今のウィンドウを右に分割して、nvim でファイルを開く。sbx の sandbox/shims/herdr-open-nvim の複製。
+# sbxd が、コンテナの PATH の先頭（/opt/sbxd/shims）に置く。
+if [ $# -eq 0 ]; then
+  echo "Usage: herdr-open-nvim <file_path>"
+  exit 1
+fi
+socket=${TMUX%%,*}
+socket=${socket:-/tmp/sbxd-tmux.sock}
+exec tmux -S "$socket" split-window -h -c "$PWD" nvim "$1"

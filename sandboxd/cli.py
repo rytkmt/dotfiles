@@ -11,7 +11,7 @@ from pathlib import Path
 from .build import ensure_image, image_tag
 from .config import SbxdError, load_config
 from .dockerargs import build_run_args, expand, path_env, prepare_nested_mount_points
-from . import agents, cleanup, credentials, database, herdr, links, network, pick, profiles
+from . import agents, cleanup, credentials, database, herdr, lemonade, links, network, pick, profiles
 from . import session as tmux_session
 from .ruby import cache_root, detect_version, prepare, ruby_bin_dir, ruby_run_args
 
@@ -256,7 +256,7 @@ def run(args, environ=None, home=None):
             print(shlex.join(["docker", *cmd]))
         return 0
     install_exit_signals()
-    net_started = mirror = None
+    net_started = mirror = broker = None
     try:
         removed = cleanup.clean(environ)         # 前に強制終了したセッションの残骸を、先に掃除する
         if removed:
@@ -270,6 +270,14 @@ def run(args, environ=None, home=None):
             database.write_overrides(run_dir, targets, db_user, db_password)
         prepare_nested_mount_points(docker_args)
         net_started = network.start(session, image, args.mode, allowlist, uid, gid, db_relay=db_relay)
+        if config.lemonade:                      # クリップボードの中継（内部ネットワークのゲートウェイ IP だけで待ち受ける）
+            host_lemonade = expand(config.lemonade, home)
+            if not os.access(host_lemonade, os.X_OK):
+                warn(f"[lemonade] の {config.lemonade} が実行できません（クリップボードは使えません）")
+            else:
+                broker = lemonade.Broker(network.gateway(net_started), host_lemonade).start()
+                credentials.write_secret(run_dir, lemonade.TOKEN_ENV, broker.token)
+                credentials.write_file(run_dir, lemonade.ADDRESS_FILE, broker.address + "\n")
         pane = None if args.exec else herdr.herdr_pane_id(environ)
         if pane:                                 # herdr のペインの中なら、エージェントの状態を herdr に表示する
             mirror = herdr.StateMirror(pane, network.box_name(session), agent.detect_state, agent.HERDR_AGENT)
@@ -277,6 +285,8 @@ def run(args, environ=None, home=None):
         return subprocess.call(["docker", *docker_args])
     finally:
         credentials.remove_run_dir(run_dir)      # 秘密の削除を最優先にする（シグナルで終わるときも、最初に）
+        if broker:
+            broker.stop()
         by_signal = signal.getsignal(signal.SIGHUP) == signal.SIG_IGN    # install_exit_signals が、最初のシグナルで無視にする
         if net_started:
             if not by_signal:
