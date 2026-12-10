@@ -48,7 +48,8 @@ fi
 if command -v zoxide >/dev/null 2>&1; then
   eval "$(zoxide init zsh)"
   # zi の fzf 操作感を ^G(fzf-src) に揃える（スコア順は維持）
-  export _ZO_FZF_OPTS="--reverse --no-sort --preview 'cd {2..} && ls -Cp -T 0 -w \$FZF_PREVIEW_COLUMNS --color=always --group-directories-first; setopt nonomatch; ls -Cpd -T 0 -w \$FZF_PREVIEW_COLUMNS --color=always --group-directories-first .[!.]* 2>/dev/null' --preview-window=down:40%"
+  # プレビューは bin/zo-preview に任せる（eza / GNU ls / BSD ls の違いはそちらで吸収する）
+  export _ZO_FZF_OPTS="--reverse --no-sort --preview 'zo-preview {2..}' --preview-window=down:40%"
 
   # ^H: 入力が空のときだけ zi を起動、入力があれば通常の backward-delete-char
   function zoxide-interactive-or-backspace() {
@@ -171,8 +172,15 @@ alias grep='grep --color=auto'
 alias fgrep='fgrep --color=auto'
 alias egrep='egrep --color=auto'
 
-alias ll='ls -la'
-alias l1='ls -1'
+# ll / l1 は eza があれば eza、なければ ls。eza は、パスなし・標準入力が端末でないと、
+# 標準入力からパスを読んで何も出さない（対話シェルでは端末なので問題ない。スクリプトでは `eza .` のようにパスを渡す）
+if command -v eza >/dev/null 2>&1; then
+  alias ll='eza -la'
+  alias l1='eza -1'
+else
+  alias ll='ls -la'
+  alias l1='ls -1'
+fi
 alias l1r='find . -type f | sed "s|^\./||"'
 alias lt='tree -I "node_modules|.git|.cache|vendor|tmp" -a '
 alias ltl='lt | less -r'

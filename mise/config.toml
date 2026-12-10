@@ -5,6 +5,8 @@ go = "latest"
 deno = "latest"
 node = "latest"
 python = "latest"
+# ls の代替（Linux / macOS で同じオプションが使える。GNU / BSD の ls の差を吸収する）
+eza = "latest"
 
 # グローバル npm パッケージ（mise の npm backend で管理）
 "npm:neovim" = "latest"

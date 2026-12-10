@@ -1,0 +1,33 @@
+#!/bin/sh
+# zoxide の fzf プレビュー用。ディレクトリの中身（通常のファイル → 隠しファイル）を色付きで一覧する。
+# eza / GNU の ls / BSD（macOS）の ls の違いは、ここで吸収する。
+# fzf のプレビューは非対話のシェルで動き、エイリアスは展開されず関数も引き継がれないため、PATH 上のスクリプトにしている。
+#
+# 使い方: zo-preview <ディレクトリ>
+
+dir=$1
+[ -n "$dir" ] && cd "$dir" 2>/dev/null || exit 1
+width=${FZF_PREVIEW_COLUMNS:-80}
+
+# 隠しファイル（. と .. は除く）。該当がなければ引数を空にする
+set -- .[!.]*
+[ -e "$1" ] || [ -L "$1" ] || set --
+
+if command -v eza >/dev/null 2>&1; then
+  # eza は、パスなし・標準入力が端末でないと、標準入力からパスを読んで何も出さないため、`.` を明示する
+  eza -G -w "$width" --color=always --group-directories-first --classify=always .
+  if [ $# -gt 0 ]; then
+    eza -Gd -w "$width" --color=always --group-directories-first --classify=always "$@"
+  fi
+elif ls --group-directories-first -d / >/dev/null 2>&1; then
+  ls -Cp -T 0 -w "$width" --color=always --group-directories-first
+  if [ $# -gt 0 ]; then
+    ls -Cpd -T 0 -w "$width" --color=always --group-directories-first "$@"
+  fi
+else
+  # BSD の ls は --color を受け付けない。色は CLICOLOR_FORCE、幅は COLUMNS で指定する
+  COLUMNS=$width CLICOLOR_FORCE=1 ls -Cp
+  if [ $# -gt 0 ]; then
+    COLUMNS=$width CLICOLOR_FORCE=1 ls -Cpd "$@"
+  fi
+fi
