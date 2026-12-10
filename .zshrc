@@ -406,6 +406,11 @@ function mkPrompt() {
 
 export PATH="/home/rytkmt/.pixi/bin:$PATH"
 
+# mise（グローバルのランタイム管理）。pixi/bin より前に来るよう、pixi の PATH 追加より後に置く
+if [ -x "$HOME/.local/bin/mise" ]; then
+  eval "$($HOME/.local/bin/mise activate zsh)"
+fi
+
 alias kiro='kiro-cli'
 
 function gwtab() {

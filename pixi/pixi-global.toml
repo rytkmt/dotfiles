@@ -18,21 +18,6 @@ node = "node"
 npm = "npm"
 npx = "npx"
 
-[envs.deno]
-channels = ["conda-forge"]
-[envs.deno.dependencies]
-deno = "*"
-[envs.deno.exposed]
-deno = "deno"
-
-[envs.go]
-channels = ["conda-forge"]
-[envs.go.dependencies]
-go = "*"
-[envs.go.exposed]
-go = "go"
-gofmt = "gofmt"
-
 [envs.lua]
 channels = ["conda-forge"]
 [envs.lua.dependencies]

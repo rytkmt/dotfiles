@@ -6,6 +6,7 @@
     - dotfiles
     - dotfiles_private
     - sandbox_db
+    - mise
     - pixi
     - herdr
     - ai_tools
