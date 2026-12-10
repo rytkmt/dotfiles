@@ -37,10 +37,21 @@ class BuildArgvTest(unittest.TestCase):
 
     def test_repo_is_added_from_origin_unless_given(self):
         find = lambda: "group/sub/project"
-        self.assertEqual(g.build_argv(["mr", "create", "--title", "x"], self.dir, find)[-2:], ["--repo", "group/sub/project"])
+        self.assertEqual(g.build_argv(["mr", "create", "--title", "x"], self.dir, find)[-4:],
+                         ["--repo", "group/sub/project", "--head", "group/sub/project"])
+        self.assertEqual(g.build_argv(["issue", "create", "--title", "x"], self.dir, find)[-2:], ["--repo", "group/sub/project"])
         for given in (["--repo", "a/b"], ["-R", "a/b"], ["--repo=a/b"]):
             argv = g.build_argv(["mr", "create", *given], self.dir, find)
             self.assertNotIn("group/sub/project", argv, given)
+
+    def test_mr_create_gets_head_from_repo_so_glab_does_not_write_git_config(self):
+        find = lambda: "group/origin"
+        self.assertEqual(g.build_argv(["mr", "create", "--repo", "a/b"], self.dir, find)[-2:], ["--head", "a/b"])
+        self.assertEqual(g.build_argv(["mr", "create", "-R=a/b"], self.dir, find)[-2:], ["--head", "a/b"])
+        for given in (["--head", "x/y"], ["-H", "x/y"], ["--head=x/y"]):
+            argv = g.build_argv(["mr", "create", "--repo", "a/b", *given], self.dir, find)
+            self.assertEqual(sum(1 for a in argv if a in ("--head", "-H") or a.startswith("--head=")), 1, given)
+        self.assertNotIn("--head", g.build_argv(["mr", "update", "5", "--repo", "a/b"], self.dir, find))
 
     def test_origin_repo_parses_https_urls_only(self):
         cases = {"https://gitlab.example.com/group/project.git": "group/project",

@@ -63,6 +63,20 @@ def has_repo_option(args):
     return any(a in ("--repo", "-R") or a.startswith(("--repo=", "-R=")) for a in args)
 
 
+def has_head_option(args):
+    return any(a in ("--head", "-H") or a.startswith(("--head=", "-H=")) for a in args)
+
+
+def option_value(args, names):
+    for i, a in enumerate(args):
+        if a in names and i + 1 < len(args):
+            return args[i + 1]
+        for n in names:
+            if a.startswith(n + "="):
+                return a.split("=", 1)[1]
+    return None
+
+
 def build_argv(args, allowed_dir=None, repo_finder=origin_repo):
     """sbxd-glab の引数から、glab の引数を作る。"""
     if len(args) < 2 or (args[0], args[1]) not in ALLOWED:
@@ -90,6 +104,12 @@ def build_argv(args, allowed_dir=None, repo_finder=origin_repo):
         repo = repo_finder()
         if repo:
             out += ["--repo", repo]
+    # mr create は、--repo があっても、head のリポジトリ（push 先）を調べた結果を .git/config に書こうとして失敗する
+    # （remote.origin.glab-resolved-head）。--head も同じリポジトリで指定すると、書かない（2026-12 に実機で確認）。
+    if args[:2] == ["mr", "create"] and not has_head_option(out):
+        repo = option_value(out, ("--repo", "-R"))
+        if repo:
+            out += ["--head", repo]
     return ["glab", *out]
 
 
