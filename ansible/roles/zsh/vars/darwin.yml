@@ -1,0 +1,2 @@
+# ログインシェルに設定する zsh のパス（macOS 標準の zsh。macOS 10.15 以降は、標準のログインシェルが zsh）
+zsh_path: /bin/zsh

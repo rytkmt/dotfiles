@@ -1,0 +1,2 @@
+# ログインシェルに設定する zsh のパス（Debian / Ubuntu。apt の zsh）
+zsh_path: /usr/bin/zsh

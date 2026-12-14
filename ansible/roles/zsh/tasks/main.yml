@@ -1,8 +1,12 @@
+# OS ごとの違い（zsh のパス）は、vars/debian.yml と vars/darwin.yml に分ける
+- name: Load OS-specific variables
+  ansible.builtin.include_vars: "{{ ansible_os_family | lower }}.yml"
+
 - name: Change default shell to zsh
   become: true
   ansible.builtin.user:
     name: "{{ ansible_env.USER }}"
-    shell: /usr/bin/zsh
+    shell: "{{ zsh_path }}"
 
 - name: Create ~/.zsh directory
   ansible.builtin.file:
