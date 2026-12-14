@@ -193,6 +193,15 @@ return {
   spec_with_file("Gowa2017/markdown-preview.nvim", "add", {
     build = "cd app && npm install",
   }),
+  spec_with_file("obsidian-nvim/obsidian.nvim", "source_lua", {
+    dependencies = { "nvim-lua/plenary.nvim" },
+    cond = vim.env.NOTES_DIR ~= nil,
+    event = vim.env.NOTES_DIR and {
+      "BufReadPre " .. vim.env.NOTES_DIR .. "/**.md",
+      "BufNewFile " .. vim.env.NOTES_DIR .. "/**.md",
+    } or nil,
+    cmd = "Obsidian",
+  }),
   spec_with_file("MeanderingProgrammer/render-markdown.nvim", "source_lua", {
     dependencies = {
       "nvim-treesitter/nvim-treesitter",

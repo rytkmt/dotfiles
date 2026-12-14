@@ -96,6 +96,15 @@ REPO_BIN = Path(__file__).resolve().parents[1] / "bin"
 EXPOSED_DIR = "/opt/sbxd/bin"
 EXPOSED_REPO_BINS = ("pspe",)
 EXPOSED_HOST_BINS = ("slotlock", "slotlock-herdr")     # pspe が使う（ホストの実行ファイルを、読み取り専用で見せる）
+ALWAYS_EXPOSED_REPO_BINS = ("clipcopy",)               # DB を使わなくても、コンテナの PATH に出す（~/.zshrc の pwdcp などが使う。中の lemonade の shim に頼む）
+
+
+def always_exposed_args():
+    """どのセッションでも、コンテナの PATH に出すコマンド（clipcopy）。"""
+    args = []
+    for name in ALWAYS_EXPOSED_REPO_BINS:
+        args += ["-v", f"{REPO_BIN / name}:{EXPOSED_DIR}/{name}:ro"]
+    return args
 
 
 def exposed_bin_args():
@@ -203,6 +212,8 @@ def run(args, environ=None, home=None):
         warn(message)
     extra += ruby.ruby_run_args(cache, config.bundle_cache, run_dir, ruby_default, uid, gid)
     path_dirs = [ruby.RBENV_SHIMS, ruby.RBENV_BIN]           # 版の選択は、コンテナの中の rbenv に任せる
+    extra += always_exposed_args()
+    path_dirs.append(EXPOSED_DIR)
     db_relay = db_user = db_password = targets = None
     if config.db and worktrees:
         cred_path = database.credentials_path(environ, home)
@@ -222,7 +233,6 @@ def run(args, environ=None, home=None):
         slots = database.slot_dir(environ, home)
         extra += database.sandbox_args(session, config.db, worktrees[0], slots)
         extra += database.override_mount_args(run_dir, targets) + exposed_bin_args()
-        path_dirs.append(EXPOSED_DIR)
         db_relay = database.relay_run_args(net.network, session, image, config.db, db_user, uid, gid)
     mounted = [*worktrees, *(os.path.realpath(expand(p, home)) for p in (*config.ro, *config.rw))]
     link_args, excluded_links, skipped_links = links.link_mount_args(worktrees, config.link_exclude, mounted, home,
@@ -276,12 +286,12 @@ def run(args, environ=None, home=None):
         net_started = network.start(session, image, args.mode, allowlist, uid, gid, db_relay=db_relay)
         if config.lemonade:                      # クリップボードの中継（内部ネットワークのゲートウェイ IP だけで待ち受ける）
             host_lemonade = expand(config.lemonade, home)
-            if not os.access(host_lemonade, os.X_OK):
-                warn(f"[lemonade] の {config.lemonade} が実行できません（クリップボードは使えません）")
-            else:
-                broker = lemonade.Broker(network.gateway(net_started), host_lemonade).start()
-                credentials.write_secret(run_dir, lemonade.TOKEN_ENV, broker.token)
-                credentials.write_file(run_dir, lemonade.ADDRESS_FILE, broker.address + "\n")
+            if not os.access(host_lemonade, os.X_OK):    # lemonade がない（macOS など）: bin/clipcopy と bin/clippaste に任せる
+                warn(f"[lemonade] の {config.lemonade} が実行できません（ホストの pbcopy などのクリップボードのコマンドを使います）")
+                host_lemonade = None
+            broker = lemonade.Broker(network.gateway(net_started), host_lemonade).start()
+            credentials.write_secret(run_dir, lemonade.TOKEN_ENV, broker.token)
+            credentials.write_file(run_dir, lemonade.ADDRESS_FILE, broker.address + "\n")
         pane = None if args.exec else herdr.herdr_pane_id(environ)
         if pane:                                 # herdr のペインの中なら、エージェントの状態を herdr に表示する
             mirror = herdr.StateMirror(pane, network.box_name(session), agent.detect_state, agent.HERDR_AGENT)

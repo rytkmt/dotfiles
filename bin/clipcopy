@@ -1,0 +1,29 @@
+#!/bin/sh
+# クリップボードにコピーする。`lemonade copy [TEXT]` と同じ使い方。
+#
+#   clipcopy [TEXT]    TEXT（なければ標準入力）を、クリップボードに入れる
+#
+# 使うコマンドは、見つかったものを次の順で選ぶ:
+#   lemonade（WSL。サンドボックス内の shim もこれ）→ pbcopy（macOS）→ wl-copy → xclip → xsel
+# 呼び出し元（.zshrc / .gitconfig / vim）が OS を意識しなくて済むように、違いはここで吸収する。
+
+if command -v lemonade >/dev/null 2>&1; then
+  backend="lemonade copy"
+elif command -v pbcopy >/dev/null 2>&1; then
+  backend="pbcopy"
+elif command -v wl-copy >/dev/null 2>&1; then
+  backend="wl-copy"
+elif command -v xclip >/dev/null 2>&1; then
+  backend="xclip -selection clipboard"
+elif command -v xsel >/dev/null 2>&1; then
+  backend="xsel --clipboard --input"
+else
+  echo "clipcopy: クリップボードのコマンドが見つかりません（lemonade / pbcopy / wl-copy / xclip / xsel のどれかが必要です）" >&2
+  exit 1
+fi
+
+if [ $# -gt 0 ]; then
+  printf '%s' "$*" | $backend
+else
+  $backend
+fi

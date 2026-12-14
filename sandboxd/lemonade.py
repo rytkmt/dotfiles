@@ -2,6 +2,7 @@
 
 コンテナの中では、ホストの lemonade（WSL では Windows の exe）は動かない。中の lemonade（shims/lemonade）は、この中継に
 頼み、ホストの sbxd のプロセスの中で、ホストの lemonade を実行する。できるのは copy と paste だけ（open などは受け付けない）。
+ホストに lemonade がない（macOS など）ときは、bin/clipcopy と bin/clippaste が、ホストの pbcopy / pbpaste などを選んで実行する。
 
 - 待ち受けは、そのセッションの内部ネットワークのゲートウェイ IP だけ（ほかのネットワークや、外からは届かない）。
 - 要求には、セッションごとの合言葉（秘密の一時ファイルで、コンテナに渡す）が要る。同じホストのほかのプロセスが、
@@ -17,25 +18,37 @@ import secrets
 import socketserver
 import subprocess
 import threading
+from pathlib import Path
 
 MAX_BYTES = 10 * 1024 * 1024
 TIMEOUT = 15
 TOKEN_ENV = "SBXD_LEMONADE_TOKEN"        # コンテナの中の環境変数（秘密の一時ファイルから、起動ラッパーが設定する）
 ADDRESS_FILE = "lemonade"                # run ディレクトリの中の、待ち受けのアドレス（秘密ではない）
+REPO_BIN = Path(__file__).resolve().parents[1] / "bin"
+
+
+def host_argv(lemonade, op):
+    """ホストで実行するコマンド。lemonade があればそれ。なければ（macOS など）、bin/clipcopy と bin/clippaste
+    （ホストの pbcopy / pbpaste などを選ぶラッパー）。"""
+    if lemonade:
+        return [lemonade, "copy"] if op == "COPY" else [lemonade, "paste"]
+    return [str(REPO_BIN / ("clipcopy" if op == "COPY" else "clippaste"))]
 
 
 def run_lemonade(lemonade, op, data=b""):
-    """ホストの lemonade で copy か paste をする。戻り値は (成功したか, 本文か理由)。"""
-    argv = [lemonade, "copy"] if op == "COPY" else [lemonade, "paste"]
+    """ホストのクリップボードで copy か paste をする。戻り値は (成功したか, 本文か理由)。lemonade が None なら、ラッパーを使う。"""
+    argv = host_argv(lemonade, op)
+    name = "lemonade " if lemonade else "クリップボードのコマンド"     # lemonade の後ろの空白は、既存の文言（「lemonade が…」）を保つため
     try:
         r = subprocess.run(argv, input=data, capture_output=True, timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
-        return False, f"lemonade が {TIMEOUT} 秒で応答しませんでした（Windows 側の lemonade のサーバーを確かめてください）"
+        hint = "（Windows 側の lemonade のサーバーを確かめてください）" if lemonade else ""
+        return False, f"{name}が {TIMEOUT} 秒で応答しませんでした{hint}"
     except OSError as e:
-        return False, f"lemonade を実行できません: {e}"
+        return False, f"{name}を実行できません: {e}"
     if r.returncode != 0:
         msg = (r.stderr or r.stdout).decode("utf-8", "replace").strip().replace("\n", " ")[:300]
-        return False, f"lemonade が失敗しました（終了コード {r.returncode}）: {msg}"
+        return False, f"{name}が失敗しました（終了コード {r.returncode}）: {msg}"
     return True, r.stdout if op == "PASTE" else b""
 
 

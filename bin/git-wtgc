@@ -54,10 +54,10 @@ if [ "$DO_FETCH" -eq 1 ]; then
   }
 fi
 
-# upstream が [gone] のブランチ集合を作る
-declare -A gone
+# upstream が [gone] のブランチ集合を作る（改行区切りの文字列。macOS 標準の bash 3.2 には連想配列がないため）
+gone_list=""
 while IFS='|' read -r br track; do
-  [ "$track" = "[gone]" ] && gone["$br"]=1
+  [ "$track" = "[gone]" ] && gone_list="${gone_list}${br}"$'\n'
 done < <(git for-each-ref --format='%(refname:short)|%(upstream:track)' refs/heads/)
 
 # 分類結果を溜めるバッファ: "ブランチ<TAB>備考"
@@ -85,7 +85,7 @@ while read -r wt ref; do
   br=${ref#refs/heads/}
 
   # gone でなければ対象外(= まだ origin に存在する作業中ブランチ等)
-  if [ -z "${gone[$br]:-}" ]; then
+  if ! grep -Fxq -- "$br" <<< "$gone_list"; then
     keep_rows+=("$br"$'\t'"originに存在 or 未push(保護)")
     continue
   fi

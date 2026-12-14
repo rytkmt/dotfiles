@@ -1,7 +1,10 @@
 # PATH の重複を自動で除く（.zprofile を通らない非ログインの対話シェル向け。.zprofile にも同じ指定がある）
 typeset -U PATH path
 
-eval "$(sheldon source)"
+# sheldon: zsh プラグインの管理（未導入の環境ではスキップ）
+if command -v sheldon >/dev/null 2>&1; then
+  eval "$(sheldon source)"
+fi
 
 # direnv: ディレクトリごとの環境変数を自動適用（rx_1系の BEADS_DIR 共有などで使用）
 if command -v direnv >/dev/null 2>&1; then
@@ -240,7 +243,7 @@ function ekirop() {
   vim "$root/.kiro/prompts/$(date +%Y%m%d_%H%M%S).md"
 }
 
-alias pwdcp='pwd|lemonade copy'
+alias pwdcp='pwd|clipcopy'
 
 function flon() {
   sed -e 's/:.*$//' | grep -v '^D' | sed -e 's/^\s\?[AMURD\?]\{1,2\}\s\+//' | sed -e 's/^.*\ ->\ //' | uniq
@@ -537,5 +540,5 @@ function bwu {
 
 # OS 固有の対話シェル設定
 case "$OSTYPE" in
-  linux*) source "$DOT_FILES/zsh/os/linux.zshrc" ;;
+  linux*) source "${DOT_FILES:-$HOME/git/dotfiles}/zsh/os/linux.zshrc" ;;
 esac

@@ -217,6 +217,9 @@ class CliTest(unittest.TestCase):
             self.assertEqual(len(r.stdout.strip().splitlines()), 4)     # network create / proxy run / network connect / 本体
             self.assertIn("--cap-drop ALL", r.stdout)
             self.assertIn("docker network create --internal", r.stdout)
+            # DB を使わなくても、clipcopy をコンテナの PATH に出す（~/.zshrc の pwdcp のため。中の lemonade の shim に頼む）
+            self.assertIn("/bin/clipcopy:/opt/sbxd/bin/clipcopy:ro", r.stdout)
+            self.assertRegex(r.stdout, r"PATH=/opt/sbxd/shims:(?:[^ ]*:)?/opt/sbxd/bin:")
 
     def test_docker_socket_refused(self):
         import subprocess
