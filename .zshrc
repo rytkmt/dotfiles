@@ -540,5 +540,5 @@ function bwu {
 
 # OS 固有の対話シェル設定
 case "$OSTYPE" in
-  linux*) source "$DOT_FILES/zsh/os/linux.zshrc" ;;
+  linux*) source "${DOT_FILES:-$HOME/git/dotfiles}/zsh/os/linux.zshrc" ;;
 esac
