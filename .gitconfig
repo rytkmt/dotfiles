@@ -155,7 +155,7 @@
     git branch --no-color 2> /dev/null | \
     sed -e '/^[^*]/d' | \
     sed -e 's/* // ' | \
-    xargs -I@ lemonade copy @; \
+    xargs -I@ clipcopy @; \
   }; f"
   fe = fetch -p
   mf = merge FETCH_HEAD

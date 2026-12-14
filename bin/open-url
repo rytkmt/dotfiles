@@ -1,0 +1,25 @@
+#!/bin/sh
+# ブラウザで URL を開く。
+#
+#   open-url URL
+#
+# 使うコマンドは、見つかったものを次の順で選ぶ:
+#   lemonade open（WSL）→ open（macOS のみ）→ xdg-open
+# macOS 以外では `open` を使わない（Debian 系の Linux には openvt の別名の `open` があり、意図しない動作になるため）。
+
+url=$1
+if [ -z "$url" ]; then
+  echo "usage: open-url URL" >&2
+  exit 2
+fi
+
+if command -v lemonade >/dev/null 2>&1; then
+  exec lemonade open "$url"
+elif [ "$(uname -s)" = "Darwin" ] && command -v open >/dev/null 2>&1; then
+  exec open "$url"
+elif command -v xdg-open >/dev/null 2>&1; then
+  exec xdg-open "$url"
+fi
+
+echo "open-url: URL を開くコマンドが見つかりません（lemonade / open（macOS）/ xdg-open のどれかが必要です）" >&2
+exit 1

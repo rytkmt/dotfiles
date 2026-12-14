@@ -54,7 +54,7 @@ let g:mkdp_echo_preview_url = 1
 " default is empty
 " let g:mkdp_browserfunc = ''
 function! Open_browser(url)
-  exe 'silent ! lemonade open 'a:url
+  exe 'silent ! open-url 'a:url
 endfunction
 let g:mkdp_browserfunc = 'Open_browser'
 " options for markdown render

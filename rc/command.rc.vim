@@ -198,8 +198,7 @@ command! YankGitlabFileUrl call s:yank_gitlab_file_url(0)
 command! YankGitlabFileUrlWithLine call s:yank_gitlab_file_url(1)
 
 function! s:open_url(url)
-  " TODO lemonadeの存在チェック
-  let l:command = "lemonade open " . a:url
+  let l:command = "open-url " . a:url
   echo l:command
   call SystemCommandWithoutEscapeChars(l:command)
 endfunction

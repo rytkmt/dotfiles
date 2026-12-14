@@ -240,7 +240,7 @@ function ekirop() {
   vim "$root/.kiro/prompts/$(date +%Y%m%d_%H%M%S).md"
 }
 
-alias pwdcp='pwd|lemonade copy'
+alias pwdcp='pwd|clipcopy'
 
 function flon() {
   sed -e 's/:.*$//' | grep -v '^D' | sed -e 's/^\s\?[AMURD\?]\{1,2\}\s\+//' | sed -e 's/^.*\ ->\ //' | uniq
