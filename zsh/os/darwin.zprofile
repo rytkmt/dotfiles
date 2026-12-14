@@ -9,5 +9,10 @@ for brew_bin in /opt/homebrew/bin/brew /usr/local/bin/brew; do
 done
 unset brew_bin
 
+# libpq（psql）は keg-only のため、brew shellenv では PATH に入らない。opt の固定のパスを足す
+if [ -n "${HOMEBREW_PREFIX:-}" ] && [ -d "$HOMEBREW_PREFIX/opt/libpq/bin" ]; then
+  PATH="$HOMEBREW_PREFIX/opt/libpq/bin:$PATH"
+fi
+
 # ls の色: BSD の ls は --color を受け付けず、環境変数 CLICOLOR で色を付ける（端末のときだけ有効）
 export CLICOLOR=1
