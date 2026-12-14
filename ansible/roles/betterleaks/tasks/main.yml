@@ -13,9 +13,10 @@
 - name: Install betterleaks when missing or different from the pinned version
   when: betterleaks_installed.rc != 0 or (betterleaks_installed.stdout | trim) != betterleaks_version
   block:
-    - name: Map ansible architecture to betterleaks release arch
+    - name: Map ansible system and architecture to betterleaks release os and arch
       ansible.builtin.set_fact:
-        betterleaks_arch: "{{ {'x86_64': 'x64', 'aarch64': 'arm64'}[ansible_architecture] }}"
+        betterleaks_os: "{{ {'Linux': 'linux', 'Darwin': 'darwin'}[ansible_system] }}"
+        betterleaks_arch: "{{ {'x86_64': 'x64', 'aarch64': 'arm64', 'arm64': 'arm64'}[ansible_architecture] }}"
 
     - name: Ensure ~/.local/bin exists
       ansible.builtin.file:
@@ -25,14 +26,14 @@
 
     - name: Download betterleaks release archive (sha256 verified)
       ansible.builtin.get_url:
-        url: "https://github.com/betterleaks/betterleaks/releases/download/v{{ betterleaks_version }}/betterleaks_{{ betterleaks_version }}_linux_{{ betterleaks_arch }}.tar.gz"
-        dest: "/tmp/betterleaks_{{ betterleaks_version }}_linux_{{ betterleaks_arch }}.tar.gz"
+        url: "https://github.com/betterleaks/betterleaks/releases/download/v{{ betterleaks_version }}/betterleaks_{{ betterleaks_version }}_{{ betterleaks_os }}_{{ betterleaks_arch }}.tar.gz"
+        dest: "/tmp/betterleaks_{{ betterleaks_version }}_{{ betterleaks_os }}_{{ betterleaks_arch }}.tar.gz"
         checksum: "sha256:https://github.com/betterleaks/betterleaks/releases/download/v{{ betterleaks_version }}/checksums.txt"
         mode: '0644'
 
     - name: Extract betterleaks binary to ~/.local/bin
       ansible.builtin.unarchive:
-        src: "/tmp/betterleaks_{{ betterleaks_version }}_linux_{{ betterleaks_arch }}.tar.gz"
+        src: "/tmp/betterleaks_{{ betterleaks_version }}_{{ betterleaks_os }}_{{ betterleaks_arch }}.tar.gz"
         dest: "{{ ansible_env.HOME }}/.local/bin"
         remote_src: true
         include:
