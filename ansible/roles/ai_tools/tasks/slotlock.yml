@@ -1,0 +1,24 @@
+# slotlock (rytkmt/slotlock) — スロット番号ロッカー。pspe が利用する
+# Release の資産名は slotlock_<os>_<arch>（os: linux / darwin、arch: amd64 / arm64）。
+# checksums.txt の sha256 で検証する。ansible_architecture は、Linux は x86_64 / aarch64、Apple Silicon は arm64。
+# バージョンを上げると、すでに入っている古いバイナリは、チェックサムの不一致で置き換えられる。
+- name: Set slotlock version and platform
+  ansible.builtin.set_fact:
+    slotlock_version: "v0.5.0"
+    slotlock_os: "{{ {'Linux': 'linux', 'Darwin': 'darwin'}[ansible_system] }}"
+    slotlock_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64'}[ansible_architecture] }}"
+
+- name: Install slotlock
+  ansible.builtin.get_url:
+    url: "https://github.com/rytkmt/slotlock/releases/download/{{ slotlock_version }}/slotlock_{{ slotlock_os }}_{{ slotlock_arch }}"
+    dest: "{{ ansible_env.HOME }}/.local/bin/slotlock"
+    mode: '0755'
+    checksum: "sha256:https://github.com/rytkmt/slotlock/releases/download/{{ slotlock_version }}/checksums.txt"
+
+# slotlock-herdr — key を $HERDR_WORKSPACE_ID で埋める slotlock の herdr ラッパー（bash。OS 共通）
+- name: Install slotlock-herdr
+  ansible.builtin.get_url:
+    url: "https://github.com/rytkmt/slotlock/releases/download/{{ slotlock_version }}/slotlock-herdr"
+    dest: "{{ ansible_env.HOME }}/.local/bin/slotlock-herdr"
+    mode: '0755'
+    checksum: "sha256:https://github.com/rytkmt/slotlock/releases/download/{{ slotlock_version }}/checksums.txt"

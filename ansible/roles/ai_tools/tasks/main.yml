@@ -1,6 +1,9 @@
-# OS ごとの処理（gh / jq / glab / yq / slotlock の導入）は、tasks/debian.yml と tasks/darwin.yml に分ける
+# OS ごとの処理（gh / jq / glab / yq の導入）は、tasks/debian.yml と tasks/darwin.yml に分ける
 - name: Include OS-specific tasks
   ansible.builtin.include_tasks: "{{ ansible_os_family | lower }}.yml"
+
+# slotlock と slotlock-herdr（Release から取得。OS 共通）
+- ansible.builtin.import_tasks: slotlock.yml
 
 # pipgre
 - name: Clone pipgre

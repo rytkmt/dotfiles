@@ -2,9 +2,6 @@
 #
 # debian.yml との対応:
 #   gh / jq / graphviz / yq / glab は Homebrew で入れる（apt のリポジトリ追加、yq の linux_amd64、glab の go install は不要）
-#
-# slotlock と slotlock-herdr は、Mac では入れない（Release の資産が linux/amd64 の ELF のみ）。
-# Mac 版が Release に出たら、ここに追加する（beads: slotlock-teg）。pspe が slotlock を使う。
 - name: Install Homebrew packages for AI tools
   community.general.homebrew:
     name:
