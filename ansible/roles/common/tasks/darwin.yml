@@ -1,0 +1,40 @@
+# macOS（Homebrew 本体は事前に入れておく。how_to_setting.md を参照）
+#
+# debian.yml の apt のパッケージとの対応:
+#   libssl-dev → openssl@3 / pkg-config → pkgconf / sqlformat → sqlparse / poppler-utils → poppler
+#   postgresql-client → libpq（keg-only のため、psql を使うには PATH に $(brew --prefix libpq)/bin が要る）
+#   fd-find → fd（コマンド名が fd のため、シンボリックリンクは不要）/ fzf は brew の最新版で、バージョン判定は不要
+# macOS 標準で足りるもの（入れない）: make、zsh、unzip、python3（Xcode のコマンドラインツールを含む）
+# Linux のみ（入れない）: bubblewrap、libxcb（apt の lib*-dev は、silicon のビルド用）
+- name: Install Homebrew packages
+  community.general.homebrew:
+    name:
+      - cmake
+      - gettext
+      - ripgrep
+      - fd
+      - fzf
+      - sqlparse
+      - pandoc
+      - weasyprint
+      - poppler
+      - openssl@3
+      - pkgconf
+      - fontconfig
+      - freetype
+      - harfbuzz
+      - httpie
+      - direnv
+      - libpq
+    state: present
+    path: /opt/homebrew/bin:/usr/local/bin
+
+# pandoc の PDF（pandoc/modern.css）が使うフォント
+- name: Install Homebrew casks (fonts)
+  community.general.homebrew_cask:
+    name:
+      - font-noto-sans-cjk-jp
+      - font-noto-sans-mono-cjk-jp
+      - font-noto-color-emoji
+    state: present
+    path: /opt/homebrew/bin:/usr/local/bin

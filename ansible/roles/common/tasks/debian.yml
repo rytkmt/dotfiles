@@ -1,0 +1,73 @@
+# Debian / Ubuntu（WSL を含む）
+- name: Install apt packages
+  become: true
+  ansible.builtin.apt:
+    name:
+      - make
+      - cmake
+      - gettext
+      - zsh
+      - ripgrep
+      - fd-find
+      - sqlformat
+      - unzip
+      - python3
+      - pandoc
+      - weasyprint
+      - fonts-noto-cjk
+      - fonts-noto-color-emoji
+      - poppler-utils
+      - libssl-dev
+      - pkg-config
+      - libfontconfig1-dev
+      - libfreetype6-dev
+      - libharfbuzz-dev
+      - libxcb-composite0-dev
+      - httpie
+      - direnv
+      - bubblewrap
+      - postgresql-client
+    state: present
+    update_cache: true
+
+- name: Symlink fdfind to fd
+  ansible.builtin.file:
+    src: /usr/bin/fdfind
+    dest: "{{ ansible_env.HOME }}/.local/bin/fd"
+    state: link
+    force: true
+
+# fzf はここ以上のバージョンを保証する。apt 版は古いため公式リリースバイナリを使う。
+- name: Set fzf minimum version
+  ansible.builtin.set_fact:
+    fzf_min_version: "0.74.3"
+
+- name: Check installed fzf version
+  ansible.builtin.command: fzf --version
+  register: fzf_installed
+  changed_when: false
+  failed_when: false
+
+- name: Determine installed fzf version string
+  ansible.builtin.set_fact:
+    fzf_current_version: "{{ (fzf_installed.stdout | default('') | regex_search('[0-9]+\\.[0-9]+\\.[0-9]+')) | default('0.0.0', true) }}"
+
+- name: Install/upgrade fzf when below minimum version
+  when: fzf_installed.rc != 0 or fzf_current_version is version(fzf_min_version, '<')
+  block:
+    - name: Map ansible architecture to fzf release arch
+      ansible.builtin.set_fact:
+        fzf_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64', 'armv7l': 'armv7'}[ansible_architecture] }}"
+
+    - name: Download fzf release archive
+      ansible.builtin.get_url:
+        url: "https://github.com/junegunn/fzf/releases/download/v{{ fzf_min_version }}/fzf-{{ fzf_min_version }}-linux_{{ fzf_arch }}.tar.gz"
+        dest: "/tmp/fzf-{{ fzf_min_version }}-linux_{{ fzf_arch }}.tar.gz"
+        mode: '0644'
+
+    - name: Extract fzf binary to ~/.local/bin
+      ansible.builtin.unarchive:
+        src: "/tmp/fzf-{{ fzf_min_version }}-linux_{{ fzf_arch }}.tar.gz"
+        dest: "{{ ansible_env.HOME }}/.local/bin"
+        remote_src: true
+        mode: '0755'
