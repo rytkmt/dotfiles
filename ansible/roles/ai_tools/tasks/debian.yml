@@ -1,0 +1,64 @@
+# Debian / Ubuntu（WSL を含む）
+
+# apt packages
+- name: Add GitHub CLI GPG key
+  become: true
+  ansible.builtin.shell: |
+    curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+      | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg
+    chmod a+r /usr/share/keyrings/githubcli-archive-keyring.gpg
+  args:
+    creates: /usr/share/keyrings/githubcli-archive-keyring.gpg
+
+- name: Add GitHub CLI apt repository
+  become: true
+  ansible.builtin.apt_repository:
+    repo: "deb [arch={{ ansible_architecture | regex_replace('x86_64', 'amd64') }} signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main"
+    filename: github-cli
+    state: present
+
+- name: Install apt packages for AI tools
+  become: true
+  ansible.builtin.apt:
+    name:
+      - gh
+      - jq
+      - graphviz
+    state: present
+    update_cache: true
+
+# GitLab CLI (replace directives in go.mod require go get + go install)
+- name: Install glab
+  ansible.builtin.shell: |
+    tmpdir=$(mktemp -d)
+    cd "$tmpdir"
+    export GOBIN="{{ ansible_env.HOME }}/.local/bin"
+    export CGO_ENABLED=0
+    {{ ansible_env.HOME }}/.local/bin/mise exec -- go mod init tmp
+    {{ ansible_env.HOME }}/.local/bin/mise exec -- go get gitlab.com/gitlab-org/cli/cmd/glab@v1.79.0
+    {{ ansible_env.HOME }}/.local/bin/mise exec -- go install gitlab.com/gitlab-org/cli/cmd/glab
+    rm -rf "$tmpdir"
+  args:
+    creates: "{{ ansible_env.HOME }}/.local/bin/glab"
+
+# yq (mikefarah/yq)
+- name: Install yq
+  ansible.builtin.get_url:
+    url: https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+    dest: "{{ ansible_env.HOME }}/.local/bin/yq"
+    mode: '0755'
+
+# slotlock (rytkmt/slotlock) — スロット番号ロッカー。pspe が利用する
+# Release の資産が linux/amd64 のみのため、Linux に限る（Mac 対応は beads の slotlock-teg）
+- name: Install slotlock
+  ansible.builtin.get_url:
+    url: https://github.com/rytkmt/slotlock/releases/download/v0.2.1/slotlock
+    dest: "{{ ansible_env.HOME }}/.local/bin/slotlock"
+    mode: '0755'
+
+# slotlock-herdr — key を $HERDR_WORKSPACE_ID で埋める slotlock の herdr ラッパー
+- name: Install slotlock-herdr
+  ansible.builtin.get_url:
+    url: https://github.com/rytkmt/slotlock/releases/download/v0.2.1/slotlock-herdr
+    dest: "{{ ansible_env.HOME }}/.local/bin/slotlock-herdr"
+    mode: '0755'
