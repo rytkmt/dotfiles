@@ -45,6 +45,9 @@ fi
 
 query="${1:-}"
 
+# 行を逆順に出力する（tac は macOS にない。tail -r は GNU にない）
+reverse_lines() { awk '{a[NR]=$0} END{for(i=NR;i>=1;i--)print a[i]}' "$@"; }
+
 # --- fzf に流す一覧を生成 ---
 # 出力フォーマット（TAB区切り）: 表示行 \t セッションのパス（拡張子なし）
 #   表示行: <更新日> <ディレクトリ名>  <title>（sbx のセッションは、ディレクトリ名の前に [sbx]）
@@ -72,17 +75,17 @@ build_list() {
     dir="$(basename "${dir:-}")"         # 末端ディレクトリ名
     dir="${mark}${dir}"
     dir="${dir:0:30}"                    # 長いディレクトリ名は切り詰め
-    # 表示文言は最後に入力したプロンプト（無ければ title）
+    # 表示文言は最後に入力したプロンプト（無ければ title）。空白だけの行は除く
     local last
-    last="$(tac "$h" | grep -m1 -v '^[[:space:]]*$')" || last=""
+    last="$(awk '/[^[:space:]]/{l=$0} END{print l}' "$h")"
     title="${last:-${title:-(untitled)}}"
     title="${title//$'\t'/ }"
     title="${title//$'\n'/ }"           # 念のため改行除去
 
     # fzf の検索対象にする本文（.history 全文）を1行に整形（TAB/改行→スペース）
     local body
-    #   新しいプロンプトが行頭側に来るよう行順を逆にする（tac）
-    body="$(tac "$h" | tr '\t\n' '  ')"
+    #   新しいプロンプトが行頭側に来るよう行順を逆にする
+    body="$(reverse_lines "$h" | tr '\t\n' '  ')"
 
     # 2列(TAB区切り): 表示＋本文（1列目） \t セッションのパス（2列目。拡張子なし）
     #   1列目=表示ラベル(日付/dir/title)＋本文… fzf の表示・検索の両方に使う。
