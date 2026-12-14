@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""emlファイルの本文(body)だけをデコードして標準出力に出す。
+
+使い方: eml-body file1.eml [file2.eml ...]
+各本文の前に `==> path <==` を出す。
+"""
+import sys
+import email
+from email import policy
+
+
+def read_body(path):
+    with open(path, "rb") as f:
+        msg = email.message_from_binary_file(f, policy=policy.default)
+    part = msg.get_body(preferencelist=("plain", "html"))
+    return part.get_content() if part else ""
+
+
+def main(paths):
+    if not paths:
+        print(__doc__, file=sys.stderr)
+        return 2
+    status = 0
+    for i, path in enumerate(paths):
+        try:
+            body = read_body(path)
+        except Exception as e:
+            print(f"{path}: {e}", file=sys.stderr)
+            status = 1
+            continue
+        if i:
+            print()
+        print(f"==> {path} <==")
+        print(body, end="" if body.endswith("\n") else "\n")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
