@@ -1,5 +1,16 @@
+# marksman の Release の資産名は、OS とアーキテクチャで次のように決まる（macOS は x64 / arm64 共通の1つ）。
+- name: Set marksman release asset name
+  ansible.builtin.set_fact:
+    marksman_asset: >-
+      {{ {
+        'Linux-x86_64': 'marksman-linux-x64',
+        'Linux-aarch64': 'marksman-linux-arm64',
+        'Darwin-x86_64': 'marksman-macos',
+        'Darwin-arm64': 'marksman-macos',
+      }[ansible_system ~ '-' ~ ansible_architecture] }}
+
 - name: Install marksman
   ansible.builtin.get_url:
-    url: https://github.com/artempyanykh/marksman/releases/latest/download/marksman-linux-x64
+    url: "https://github.com/artempyanykh/marksman/releases/latest/download/{{ marksman_asset }}"
     dest: "{{ ansible_env.HOME }}/.local/bin/marksman"
     mode: '0755'
