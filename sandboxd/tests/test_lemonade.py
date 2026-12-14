@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
@@ -99,6 +100,46 @@ class BrokerAndShimTest(unittest.TestCase):
     def test_no_address_file(self):
         out = io.BytesIO()
         self.assertEqual(shim.main(["lemonade", "paste"], stdout=out, address_file="/nonexistent", token="t"), 1)
+
+
+class HostClipboardFallbackTest(unittest.TestCase):
+    """ホストに lemonade がない（macOS など）ときは、bin/clipcopy と bin/clippaste が、ホストのクリップボードのコマンドを選ぶ。"""
+
+    def make_bin(self, files):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        for name, body in files.items():
+            p = Path(d.name) / name
+            p.write_text("#!/bin/sh\n" + body)
+            p.chmod(0o755)
+        return d.name
+
+    def test_host_argv_uses_lemonade_when_given(self):
+        self.assertEqual(lemonade.host_argv("/x/lemonade", "COPY"), ["/x/lemonade", "copy"])
+        self.assertEqual(lemonade.host_argv("/x/lemonade", "PASTE"), ["/x/lemonade", "paste"])
+
+    def test_host_argv_falls_back_to_wrappers(self):
+        copy = lemonade.host_argv(None, "COPY")
+        paste = lemonade.host_argv(None, "PASTE")
+        self.assertEqual([Path(copy[0]).name, Path(paste[0]).name], ["clipcopy", "clippaste"])
+        for argv in (copy, paste):
+            self.assertEqual(len(argv), 1)
+            self.assertTrue(os.access(argv[0], os.X_OK), argv[0])
+
+    def test_roundtrip_with_native_commands(self):
+        store = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(store, ignore_errors=True))
+        fake = self.make_bin({"pbcopy": f'cat > "{store}/clip"\n', "pbpaste": f'cat "{store}/clip"\n'})
+        with mock.patch.dict(os.environ, {"PATH": f"{fake}:/usr/bin:/bin"}):      # PATH に lemonade はない
+            self.assertEqual(lemonade.run_lemonade(None, "COPY", b"hello"), (True, b""))
+            self.assertEqual(lemonade.run_lemonade(None, "PASTE"), (True, b"hello"))
+
+    def test_no_clipboard_command(self):
+        empty = self.make_bin({})
+        with mock.patch.dict(os.environ, {"PATH": empty}):      # ラッパーは sh の組み込みだけで動くので、PATH が空でも判定できる
+            ok, msg = lemonade.run_lemonade(None, "COPY", b"x")
+        self.assertFalse(ok)
+        self.assertIn("クリップボードのコマンド", msg)
 
 
 class HerdrOpenNvimShimTest(unittest.TestCase):

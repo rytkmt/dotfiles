@@ -1,0 +1,22 @@
+#!/bin/sh
+# クリップボードの内容を、標準出力に出す。`lemonade paste` と同じ使い方。`clipcopy` の対。
+#
+#   clippaste
+#
+# 使うコマンドは、見つかったものを次の順で選ぶ:
+#   lemonade（WSL。サンドボックス内の shim もこれ）→ pbpaste（macOS）→ wl-paste → xclip → xsel
+
+if command -v lemonade >/dev/null 2>&1; then
+  exec lemonade paste
+elif command -v pbpaste >/dev/null 2>&1; then
+  exec pbpaste
+elif command -v wl-paste >/dev/null 2>&1; then
+  exec wl-paste
+elif command -v xclip >/dev/null 2>&1; then
+  exec xclip -selection clipboard -o
+elif command -v xsel >/dev/null 2>&1; then
+  exec xsel --clipboard --output
+fi
+
+echo "clippaste: クリップボードのコマンドが見つかりません（lemonade / pbpaste / wl-paste / xclip / xsel のどれかが必要です）" >&2
+exit 1
