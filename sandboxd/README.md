@@ -61,7 +61,7 @@ fzf の候補は、環境変数 `REPOS`（`:` 区切りのディレクトリ）�
 | ネットワーク | セッションごとの内部ネットワーク（`--internal`）だけ。外への通信は、許可リスト付きのプロキシのコンテナだけを通る |
 | 環境変数 | 許可したものだけ。秘密は、ホストの tmpfs の一時ファイルを読み取り専用で見せ、中の起動ラッパーが環境変数にする（`docker inspect` と `ps` に出ない） |
 | git の作者 | ホストの `user.name` と `user.email` を、生成した gitconfig で渡す。GitLab の HTTPS は、credential helper がトークン（環境変数）を返す |
-| Ruby と gem | イメージには Ruby を入れない。`~/.cache/sbxd/rbenv/versions/<版>` を読み取り専用で見せ、gem は版ごとに共有する（`~/.cache/sbxd/bundle/<版>`） |
+| Ruby と gem | イメージには Ruby を入れない。`~/.cache/sbxd/rbenv/versions`（入れた版すべて）を、いつも読み取り専用で見せ、版の選択は、コンテナの中の `rbenv` が worktree ごとに行う（`.ruby-version`。なければ、ホストの `~/.rbenv/version` か、設定の `[ruby] default`）。gem は、1つの置き場（`~/.cache/sbxd/bundle`）を共有し、bundler が Ruby の ABI（`3.4.0` など）ごとに分ける |
 | 終わり方 | tmux を抜けると、コンテナ、ネットワーク、秘密の一時ディレクトリを後始末する。ペインを閉じたとき（SIGHUP、SIGTERM）も同じ。SIGKILL などで残ったものは、次の起動時か `sbxd clean` で消す |
 | ホストのコマンドの置き換え | `sandboxd/shims/` が、PATH の先頭（`/opt/sbxd/shims`）にある。`herdr-open-nvim`（中の tmux で開く）、`lemonade`（copy と paste だけ）、`sbxd-glab`、`sbxd-issue-note`、`sbxd-backlog`、`sbxd show` |
 
@@ -88,7 +88,7 @@ fzf の候補は、環境変数 `REPOS`（`:` 区切りのディレクトリ）�
 
 1. Docker が使えること（`docker` コマンドと、デーモン）。`docker` グループは、ホストの root と同じ強さの権限です。
 2. イメージ: 初回の起動で自動でビルドされます（数分）。手動なら `sbxd build`。`sandboxd/docker/` の中身を変えると、次の起動で作り直します（タグに入力のハッシュを含む）。kiro-cli と Node などの版は、`sandboxd/docker/Dockerfile` の `ARG` で固定しています。
-3. Ruby: worktree の `.ruby-version` の版が、キャッシュにないと起動を止めます。`sbxd prepare 3.4.13` のように入れてください（ビルドに数分）。
+3. Ruby: 使う版を、`sbxd prepare 3.4.13` のように入れてください（ビルドに数分。外へ自由に通信します）。worktree の `.ruby-version` の版や、既定の版がキャッシュにないときは、起動時に、この案内を警告で出します（起動は止めません。その版の Ruby は、使えません）。
 4. Kiro: ホストでログインしていれば、作業は要りません（認証の行をコピーします）。ホストで未ログインなら、中で `kiro-cli login --use-device-flow` を実行します。
 5. agent `sandbox-d`: `~/.kiro/agents/sandbox-d.json`（dotfiles-private の生成物へのリンク。ansible の `dotfiles_private` ロールが作る）。
 
@@ -119,6 +119,9 @@ path = "/usr/bin/zsh"                    # tmux で開くシェル（既定は /
 
 [lemonade]
 path = "~/.local/bin/lemonade"           # ホストの lemonade（copy と paste だけを中継する）
+
+[ruby]
+default = "3.3.10"                       # .ruby-version がない worktree で使う版（省略時は、ホストの ~/.rbenv/version）
 
 [cache]
 bundle = "bind"                          # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
@@ -226,7 +229,7 @@ tmux のソケットは、コンテナの中の `/tmp/sbxd-tmux.sock` です。
 | --- | --- |
 | 通信が失敗する | 拒否のログ（上の `jq`）。足りないホストを、許可リストに足す |
 | 何が見えているか分からない | `sbxd -v --dry-run -w WORKTREE`。プロファイル、書き込み可の worktree、除外したリンク、DB、GitLab と、docker の引数が出る |
-| Ruby の版がないと言われる | `sbxd prepare <版>` |
+| Ruby の版がないと言われる（起動時の警告、または中の `rbenv: version ... is not installed`） | `sbxd prepare <版>`。`.ruby-version` がない worktree の既定は、`rbenv version` で確かめる（`~/.rbenv/version` か `[ruby] default`） |
 | `pspe` が DB に接続できない | ホスト側の PostgreSQL と Redis の待ち受け（上の表）。`~/.config/sbxd/db.toml`。プロファイルの `[db] settings_files` のファイルが、worktree にあるか |
 | `pspe` が DB がないと言う | 初回の `pspe` が途中で失敗すると、スロットの割り当てだけが残る。`PSPE_REBUILD=1 pspe ...` |
 | 日本語を含むファイルで Ruby が失敗する | コンテナは `LANG=C.UTF-8`。`sbxd exec ... -- locale` で確かめる |
@@ -252,7 +255,7 @@ tmux のソケットは、コンテナの中の `/tmp/sbxd-tmux.sock` です。
 ```
 python3 -m unittest discover -s sandboxd/tests      # 単体テスト
 bash sandboxd/tests/smoke_image.sh                  # イメージ（ビルドの再実行をしない、道具がそろう）
-bash sandboxd/tests/smoke_ruby.sh                   # Ruby と gem（同時の bundle install）。RX1_WORKTREE があれば、その bundle install も
+bash sandboxd/tests/smoke_ruby.sh                   # Ruby の版を worktree ごとに選ぶ（.ruby-version、既定の版）、gem（同時の bundle install）。RX1_WORKTREE があれば、その bundle install も
 bash sandboxd/tests/smoke_git.sh                    # git commit ができ、hooks と config は書き換えられない
 bash sandboxd/tests/smoke_secrets.sh                # 秘密が docker inspect と ps に出ない、後始末
 bash sandboxd/tests/smoke_network.sh                # 許可リスト、直接の外向き通信の遮断、log モード
@@ -267,3 +270,4 @@ bash sandboxd/tests/smoke_cleanup.sh                # SIGKILL のあとの掃除
 ```
 
 実トークンや、実際のクリップボード、Kiro のクレジットを使うものは、環境変数で明示したときだけ動きます。
+`smoke_*.sh` は、`tests/lib.sh` で、実行前に動いていた sbxd のセッション（ほかの作業のもの）を控え、増えた分だけを、残りとして数えます。実行中のセッションがあっても、テストできます（止めたり、消したりはしません）。

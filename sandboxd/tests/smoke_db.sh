@@ -6,6 +6,8 @@
 #     実際の DB へ psql でつなぎ、RX1_WORKTREE があれば、その DB つきの rspec を実行する。
 # ダミーの資格情報だけを使う（1 では、実際の資格情報を使わない）。
 set -eu
+. "$(dirname "$0")/lib.sh"
+sbxd_baseline
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 sbxd="$root/bin/sbxd"
 gw="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
@@ -92,15 +94,15 @@ fi
 echo "== docker inspect と ps に、資格情報が出ない"
 "$sbxd" exec -w "$tmp/wt" -- sh -c 'sleep 15' &
 pid=$!
-for _ in $(seq 1 40); do cid="$(docker ps --filter name=sbxd-box- -q | head -1)"; [ -n "$cid" ] && break; sleep 0.5; done
+for _ in $(seq 1 40); do cid="$(sbxd_new_box)"; [ -n "$cid" ] && break; sleep 0.5; done
 [ -n "$cid" ] || { echo "NG: コンテナが見つからない" >&2; exit 1; }
-all="$(docker inspect $(docker ps --filter label=sbxd.session -q); ps -eo args)"
+session="$(docker inspect -f '{{index .Config.Labels "sbxd.session"}}' "$cid")"
+all="$(docker inspect $(docker ps --filter "label=sbxd.session=$session" -q); ps -eo args)"
 echo "$all" | grep -q "dummy-db-password" && { echo "NG: 資格情報が出ている" >&2; exit 1; }
 wait "$pid"
 
 echo "== 後始末"
-docker ps -a --filter label=sbxd.session -q | grep -q . && { echo "NG: コンテナが残っている" >&2; exit 1; }
-docker network ls --filter label=sbxd.session -q | grep -q . && { echo "NG: ネットワークが残っている" >&2; exit 1; }
+sbxd_wait_clean 15 || { echo "NG: コンテナかネットワークが残っている: $(sbxd_leftover) $(sbxd_leftover_nets)" >&2; exit 1; }
 [ -z "$(ls -A "$tmp/run/sbxd")" ] || { echo "NG: 一時ディレクトリが残っている" >&2; exit 1; }
 
 if [ "${SMOKE_REAL_DB:-}" = 1 ]; then

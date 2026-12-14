@@ -2,7 +2,8 @@
 # コンテナの起動ラッパー。
 # 1. /run/sbxd/secrets/ の一時ファイルを環境変数にする（秘密を docker run の -e や --env-file で渡さないための仕組み）。
 # 2. SBXD_FORWARDS（例: 5432=sbxd-relay-ab12:5432,6379=sbxd-relay-ab12:6379）があれば、127.0.0.1 の転送を起動する。
-# 3. 本体（引数）を exec する。
+# 3. SBXD_RBENV があれば、rbenv の shims を作る（shims は、書き込み可の tmpfs。Ruby の版は、読み取り専用で、いつも見せている）。
+# 4. 本体（引数）を exec する。
 for f in /run/sbxd/secrets/*; do
   [ -f "$f" ] || continue
   export "${f##*/}=$(cat "$f")"
@@ -23,4 +24,9 @@ for _ in range(30):
 PY
   unset SBXD_FORWARDS
 fi
+if [ -n "${SBXD_RBENV:-}" ]; then
+  rbenv rehash >/dev/null 2>&1 || echo "sbxd: rbenv rehash に失敗しました（Ruby が使えないかもしれません）" >&2
+  unset SBXD_RBENV
+fi
+
 exec "$@"

@@ -7,6 +7,9 @@
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SBXD=$ROOT/bin/sbxd
+. "$ROOT/sandboxd/tests/lib.sh"
+sbxd_baseline
+RUNDIR_BASE=$(ls -A "${XDG_RUNTIME_DIR:-/nonexistent}/sbxd" 2>/dev/null | sort)     # ほかの作業のセッションの一時ディレクトリは、数えない
 PASS=0; FAIL=0
 ok() { echo "  OK   $1"; PASS=$((PASS + 1)); }
 ng() { echo "  NG   $1"; FAIL=$((FAIL + 1)); }
@@ -65,10 +68,10 @@ check "  承認を拒否したあとは、idle に戻る" wait_state 60 "kiro:id
 
 echo "== 後始末"
 herdr workspace close "$W" >/dev/null 2>&1; W=""
-end=$((SECONDS + 30)); while [ $SECONDS -lt $end ] && docker ps -a --filter label=sbxd.session -q | grep -q .; do sleep 1; done
-check "ワークスペースを閉じると、コンテナが残らない" bash -c "! docker ps -a --filter label=sbxd.session -q | grep -q ."
-check "  ネットワークが残らない" bash -c "! docker network ls --filter label=sbxd.session -q | grep -q ."
-check "  一時ディレクトリ（秘密を含む）が残らない" bash -c "[ -z \"\$(ls -A '${XDG_RUNTIME_DIR:-/nonexistent}/sbxd' 2>/dev/null)\" ]"
+sbxd_wait_clean 30 >/dev/null 2>&1
+check "ワークスペースを閉じると、コンテナが残らない" test -z "$(sbxd_leftover)"
+check "  ネットワークが残らない" test -z "$(sbxd_leftover_nets)"
+check "  一時ディレクトリ（秘密を含む）が残らない" test -z "$(comm -13 <(echo "$RUNDIR_BASE") <(ls -A "${XDG_RUNTIME_DIR:-/nonexistent}/sbxd" 2>/dev/null | sort))"
 
 echo
 echo "結果: OK=$PASS NG=$FAIL"

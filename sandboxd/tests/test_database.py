@@ -123,14 +123,14 @@ class TargetsAndOverridesTest(unittest.TestCase):
         run = self.root / "run"
         run.mkdir()
         targets = database.find_targets([self.root / "wt"], ["config/test.yml"])
-        database.write_overrides(run, targets, "sbx", "pw")
+        database.write_overrides(run, targets, "sbx", "hunter2")
         f = run / "db0.yml"
         self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
         self.assertIn('user: "sbx"', f.read_text())
         self.assertIn("root", (self.root / "wt/config/test.yml").read_text())      # 元のファイルは変えない
         args = database.override_mount_args(run, targets)
         self.assertEqual(pairs(args, "-v"), [f"{f}:{targets[0]}:ro"])
-        self.assertNotIn("pw", " ".join(args))
+        self.assertNotIn("hunter2", " ".join(args))
 
 
 class RelayArgsTest(unittest.TestCase):

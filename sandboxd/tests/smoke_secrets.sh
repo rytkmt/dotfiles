@@ -3,6 +3,8 @@
 # 終了後に、一時ディレクトリが残らない。コミットの作者と、credential helper が動く。
 # ダミーのトークンとホスト名だけを使う（実際のトークンは使わない）。
 set -eu
+. "$(dirname "$0")/lib.sh"
+sbxd_baseline
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 sbxd="$root/bin/sbxd"
 
@@ -32,7 +34,7 @@ echo "== 起動中のコンテナで、docker inspect と ps に秘密が出な�
 "$sbxd" exec -w "$tmp/wt" -- sh -c 'sleep 20' &
 pid=$!
 for _ in $(seq 1 30); do
-  cid="$(docker ps --filter name=sbxd-box- -q | head -1)"
+  cid="$(sbxd_new_box)"
   [ -n "$cid" ] && break
   sleep 0.5
 done
@@ -62,8 +64,5 @@ kill -TERM "$pid"
 wait "$pid" || true
 [ "$(ls -A "$tmp/run/sbxd" | wc -l)" = 0 ] || { echo "NG: SIGTERM のあとに残っている" >&2; exit 1; }
 # シグナルで終わったときのコンテナの後始末は、別のプロセスが続ける（待たない）ので、少し待つ
-for _ in $(seq 1 30); do docker ps -a --filter label=sbxd.session -q | grep -q . || break; sleep 0.5; done
-docker ps -a --filter label=sbxd.session -q | grep -q . && { echo "NG: コンテナが残っている" >&2; exit 1; }
-for _ in $(seq 1 10); do docker network ls --filter label=sbxd.session -q | grep -q . || break; sleep 0.5; done
-docker network ls --filter label=sbxd.session -q | grep -q . && { echo "NG: ネットワークが残っている" >&2; exit 1; }
+sbxd_wait_clean 15 || { echo "NG: コンテナかネットワークが残っている: $(sbxd_leftover) $(sbxd_leftover_nets)" >&2; exit 1; }
 echo OK

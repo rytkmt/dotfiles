@@ -2,6 +2,8 @@
 # 煙テスト: 内部ネットワークとプロキシ。enforce で許可リスト外へ出られず、許可したホストへは出られる。
 # コンテナから、プロキシを通さない直接の外向き通信はできない。終了後に、コンテナとネットワークが残らない。
 set -eu
+. "$(dirname "$0")/lib.sh"
+sbxd_baseline
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 sbxd="$root/bin/sbxd"
 
@@ -34,6 +36,5 @@ grep -q '"decision": "log".*example.com' "$tmp/state/sbxd/proxy.log" || { echo "
 grep -q '"decision": "deny".*example.com' "$tmp/state/sbxd/proxy.log" || { echo "NG: deny の記録がない" >&2; exit 1; }
 
 echo "== 後始末: コンテナとネットワークが残らない"
-left="$(docker ps -a --filter label=sbxd.session -q | wc -l)$(docker network ls --filter label=sbxd.session -q | wc -l)"
-[ "$left" = "00" ] || { echo "NG: 残っている ($left)" >&2; exit 1; }
+sbxd_wait_clean 15 || { echo "NG: 残っている: $(sbxd_leftover) $(sbxd_leftover_nets)" >&2; exit 1; }
 echo OK

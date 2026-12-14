@@ -13,7 +13,8 @@ from .config import SbxdError, load_config
 from .dockerargs import build_run_args, expand, path_env, prepare_nested_mount_points
 from . import agents, cleanup, credentials, database, herdr, lemonade, links, network, pick, profiles
 from . import session as tmux_session
-from .ruby import cache_root, detect_version, prepare, ruby_bin_dir, ruby_run_args
+from . import ruby
+from .ruby import cache_root, prepare
 
 
 def _common_args(p):
@@ -196,11 +197,12 @@ def run(args, environ=None, home=None):
     state_pairs = state_mounts(config.state, home, agents.kiro.data_root(environ, home) / "state")
     for src, dest, _ in state_pairs:
         extra += ["-v", f"{src}:{dest}:rw"]
-    path_dirs = []
-    version = detect_version(worktrees[0]) if worktrees and Path(worktrees[0]).is_dir() else None
-    if version:
-        extra += ruby_run_args(version, cache_root(environ), config.bundle_cache)
-        path_dirs.append(ruby_bin_dir(version))
+    cache = cache_root(environ)
+    ruby_default = ruby.default_version(config.ruby_default, home)
+    for message in ruby.missing_warnings(worktrees, ruby_default, cache):
+        warn(message)
+    extra += ruby.ruby_run_args(cache, config.bundle_cache, run_dir, ruby_default, uid, gid)
+    path_dirs = [ruby.RBENV_SHIMS, ruby.RBENV_BIN]           # 版の選択は、コンテナの中の rbenv に任せる
     db_relay = db_user = db_password = targets = None
     if config.db and worktrees:
         cred_path = database.credentials_path(environ, home)
@@ -265,6 +267,8 @@ def run(args, environ=None, home=None):
         prepare_state(state_pairs)
         credentials.create_run_dir(session, environ)
         credentials.materialize(run_dir, config, environ, home, warn=warn)
+        if ruby_default:
+            ruby.write_default(run_dir, ruby_default)
         if db_relay:
             database.slot_dir(environ, home).mkdir(parents=True, exist_ok=True)
             database.write_overrides(run_dir, targets, db_user, db_password)

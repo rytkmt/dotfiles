@@ -3,6 +3,8 @@
 # tmux を抜けると、コンテナ、ネットワーク、一時ファイルが消える。sbxd show と [mounts] state も確かめる。
 # 端末が要るので、script(1) で疑似端末を用意する。
 set -eu
+. "$(dirname "$0")/lib.sh"
+sbxd_baseline
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 sbxd="$root/bin/sbxd"
 
@@ -20,7 +22,7 @@ script -qec "$sbxd -w $tmp/wt" /dev/null > "$tmp/script.log" 2>&1 &
 pid=$!
 box=""
 for _ in $(seq 1 60); do
-  box="$(docker ps --filter name=sbxd-box- --format '{{.Names}}' | head -1)"
+  box="$(sbxd_new_box)"
   [ -n "$box" ] && docker exec "$box" tmux -S /tmp/sbxd-tmux.sock has-session 2>/dev/null && break
   sleep 0.5
 done
@@ -45,7 +47,6 @@ echo "== tmux を抜けると、コンテナが終わり、後始末される"
 t kill-server
 for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
 kill -0 "$pid" 2>/dev/null && { echo "NG: sbxd が終わらない" >&2; exit 1; }
-docker ps -a --filter label=sbxd.session -q | grep -q . && { echo "NG: コンテナが残っている" >&2; exit 1; }
-docker network ls --filter label=sbxd.session -q | grep -q . && { echo "NG: ネットワークが残っている" >&2; exit 1; }
+sbxd_wait_clean 15 || { echo "NG: コンテナかネットワークが残っている: $(sbxd_leftover) $(sbxd_leftover_nets)" >&2; exit 1; }
 [ -z "$(ls -A "$tmp/run/sbxd" 2>/dev/null)" ] || { echo "NG: 一時ディレクトリが残っている" >&2; exit 1; }
 echo OK
