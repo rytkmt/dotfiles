@@ -32,9 +32,9 @@
     cd "$tmpdir"
     export GOBIN="{{ ansible_env.HOME }}/.local/bin"
     export CGO_ENABLED=0
-    {{ ansible_env.HOME }}/.pixi/bin/go mod init tmp
-    {{ ansible_env.HOME }}/.pixi/bin/go get gitlab.com/gitlab-org/cli/cmd/glab@v1.79.0
-    {{ ansible_env.HOME }}/.pixi/bin/go install gitlab.com/gitlab-org/cli/cmd/glab
+    {{ ansible_env.HOME }}/.local/bin/mise exec -- go mod init tmp
+    {{ ansible_env.HOME }}/.local/bin/mise exec -- go get gitlab.com/gitlab-org/cli/cmd/glab@v1.79.0
+    {{ ansible_env.HOME }}/.local/bin/mise exec -- go install gitlab.com/gitlab-org/cli/cmd/glab
     rm -rf "$tmpdir"
   args:
     creates: "{{ ansible_env.HOME }}/.local/bin/glab"
