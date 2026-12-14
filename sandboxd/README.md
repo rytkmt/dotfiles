@@ -163,6 +163,9 @@ jq -r 'select(.decision == "log") | .host' ~/.local/state/sbxd/proxy.log | sort 
 jq -r 'select(.decision == "deny") | .host' ~/.local/state/sbxd/proxy.log | sort | uniq -c | sort -rn
 ```
 
+Kiro に要る通信先（`*.kiro.dev` のほかに、`q`、`cognito-identity`、`client-telemetry`、`oidc` の `us-east-1.amazonaws.com`）は、許可リストに入れてください。
+特に `oidc.us-east-1.amazonaws.com` は、アクセストークンの更新に使います。sbxd は、起動時にホストの認証をコピーするので、期限（1時間ほど）が来ると、コンテナの中の Kiro が自分で更新します。ここが拒否されると、会話が `dispatch failure` で止まります。
+
 許可リストは、ファイル単位で読み取り専用のバインドにしているので、`sed -i` などで差し替えると、動いているセッションには反映されません（次のセッションから効きます）。
 
 ## tmux の操作
@@ -228,6 +231,7 @@ tmux のソケットは、コンテナの中の `/tmp/sbxd-tmux.sock` です。
 | 症状 | 確認すること |
 | --- | --- |
 | 通信が失敗する | 拒否のログ（上の `jq`）。足りないホストを、許可リストに足す |
+| しばらく使うと、Kiro が `dispatch failure` になる | アクセストークンの更新の拒否。許可リストに `oidc.us-east-1.amazonaws.com` を足す（追記なら、動いているセッションにも効く） |
 | 何が見えているか分からない | `sbxd -v --dry-run -w WORKTREE`。プロファイル、書き込み可の worktree、除外したリンク、DB、GitLab と、docker の引数が出る |
 | Ruby の版がないと言われる（起動時の警告、または中の `rbenv: version ... is not installed`） | `sbxd prepare <版>`。`.ruby-version` がない worktree の既定は、`rbenv version` で確かめる（`~/.rbenv/version` か `[ruby] default`） |
 | `pspe` が DB に接続できない | ホスト側の PostgreSQL と Redis の待ち受け（上の表）。`~/.config/sbxd/db.toml`。プロファイルの `[db] settings_files` のファイルが、worktree にあるか |
