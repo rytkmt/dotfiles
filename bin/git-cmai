@@ -75,7 +75,7 @@ EOF
 # hooksなしの軽量agent + effort low で高速・低コスト。ツールは使わないので trust系不要。
 # stderr は起動ログ等で大量なため一時ファイルに退避し、失敗時のみ表示する。
 echo "generating commit message..." >&2
-err_file="$(mktemp)"
+err_file="$(mktemp "${TMPDIR:-/tmp}/git-cmai.XXXXXX")"
 trap 'rm -f "$err_file"' EXIT
 set +e
 raw="$(kiro-cli chat --no-interactive --agent lightweight --effort low "$prompt" 2>"$err_file")"
@@ -91,14 +91,14 @@ fi
 # --- 出力からコミットメッセージ1行を抽出 ---
 # ANSIエスケープ・TUIプロンプト記号(> )・コードフェンス・空行を除去し最初の1行を採用。
 # grep が0件マッチだと exit 1 を返し pipefail+set -e で落ちるためパイプ全体を set +e で保護。
-strip_ansi='s/\x1B\[[0-9;]*[A-Za-z]//g'
+strip_ansi=$'s/\033\\[[0-9;]*[A-Za-z]//g'
 set +e
 msg="$(printf '%s\n' "$raw" \
   | sed -e "$strip_ansi" \
-  | sed -e 's/\r$//' \
+  | sed -e $'s/\r$//' \
   | sed -E 's/^[[:space:]]*>[[:space:]]*//' \
-  | grep -vE '^\s*$' \
-  | grep -vE '^\s*```' \
+  | grep -vE '^[[:space:]]*$' \
+  | grep -vE '^[[:space:]]*```' \
   | sed -n '1p' \
   | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
   | sed -e 's/^["'\''`]//' -e 's/["'\''`]$//')"
