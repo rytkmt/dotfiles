@@ -1,0 +1,10 @@
+# macOS（Homebrew 本体は事前に入れておく。how_to_setting.md を参照）
+#
+# Debian は master のソースをビルドするが、Mac は Homebrew の stable（ビルド済みのバイナリ）を入れる。
+# 設定が版に依存するのは、lua/plugins/source/lir_nvim.lua の has('nvim-0.13') だけで、stable 0.13 以上で足りる。
+# 開発版が要る場合は、`brew install --HEAD neovim`（ソースからのビルドで、cmake と gettext が要る）に変える。
+- name: Install neovim
+  community.general.homebrew:
+    name: neovim
+    state: present
+    path: /opt/homebrew/bin:/usr/local/bin
