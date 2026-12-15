@@ -69,17 +69,9 @@ class CredentialsTest(unittest.TestCase):
             database.load_credentials(p)
         self.assertNotIn("topsecret", str(cm.exception))
 
-    def test_copy_once_from_legacy_with_0600(self):
-        legacy = self.write("legacy.toml", 'user = "sbx"\npassword = "pw"\n')
-        target = self.dir / "new" / "db.toml"
-        path = database.ensure_credentials(target, legacy)
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-        legacy.write_text('user = "other"\npassword = "x"\n')
-        self.assertEqual(database.load_credentials(database.ensure_credentials(target, legacy)), ("sbx", "pw"))
-
-    def test_missing_both(self):
-        with self.assertRaises(SbxdError):
-            database.ensure_credentials(self.dir / "a.toml", self.dir / "b.toml")
+    def test_missing(self):
+        with self.assertRaisesRegex(SbxdError, "sandbox_db"):
+            database.load_credentials(self.dir / "none.toml")
 
 
 class PatchSettingsTest(unittest.TestCase):

@@ -4,7 +4,6 @@
 外へ出る通信は、同じネットワークと外向きのネットワークの両方につながるプロキシのコンテナだけが通す。
 """
 import secrets
-import shutil
 import subprocess
 import time
 from dataclasses import dataclass
@@ -45,16 +44,13 @@ def config_dir(environ=None, home=None):
     return Path(environ.get("SBXD_CONFIG_DIR") or Path(home or Path.home()) / ".config/sbxd")
 
 
-def ensure_allowlist(directory, legacy):
-    """許可リストのパス。なければ、sbx の許可リスト（legacy）を、初回だけコピーする。どちらもなければ SbxdError。"""
+def allowlist_path(directory):
+    """許可リストのパス。なければ SbxdError（作り方を案内する）。"""
     path = Path(directory) / "allowlist.txt"
     if path.is_file():
         return path
-    if Path(legacy).is_file():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(legacy, path)
-        return path
-    raise SbxdError(f"{path}: 許可リストがありません。作ってください（1行1ホスト。書式は sandboxd/egress_proxy.py の説明）")
+    raise SbxdError(f"{path}: 許可リストがありません。作ってください（1行1ホスト。書式は sandboxd/egress_proxy.py の説明。"
+                    "空のファイルなら、外への通信をすべて拒否する）")
 
 
 def network_create_args(net):

@@ -163,9 +163,6 @@ def run(args, environ=None, home=None):
     home = Path(home or Path.home())
     uid, gid = os.getuid(), os.getgid()
     warn = lambda m: print(f"sbxd: {m}", file=sys.stderr)    # noqa: E731
-    if not environ.get("SBXD_CONFIG") and not environ.get("SBXD_PROFILE_DIR") and not args.dry_run:
-        for copied in profiles.copy_legacy_config(home / ".config/sbxd", home / ".config/sbx"):
-            warn(f"sbx の設定を、初回だけコピーしました: {copied}（以後は同期しません）")
     config = load_config()
     tty = sys.stdin.isatty()
     if not args.worktree:
@@ -184,7 +181,7 @@ def run(args, environ=None, home=None):
         image, built = ensure_image()
         if built:
             print(f"ビルドしました: {image}", file=sys.stderr)
-    allowlist = network.ensure_allowlist(network.config_dir(environ, home), home / ".config/sbx/allowlist.txt")
+    allowlist = network.allowlist_path(network.config_dir(environ, home))
     session = network.new_session()
     net = network.Net(session, *network.names(session))
     run_dir = credentials.run_dir_path(session, environ)
@@ -215,8 +212,6 @@ def run(args, environ=None, home=None):
     if config.db and worktrees:
         cred_path = database.credentials_path(environ, home)
         try:
-            if not args.dry_run:
-                cred_path = database.ensure_credentials(cred_path, home / ".config/sbx/db.toml")
             db_user, db_password = database.load_credentials(cred_path)
         except SbxdError:
             if not args.dry_run:

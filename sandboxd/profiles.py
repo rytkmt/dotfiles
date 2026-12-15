@@ -1,4 +1,4 @@
-"""プロファイル（~/.config/sbxd/profiles/NAME.toml）と、既存の設定（~/.config/sbx/）の初回コピー。
+"""プロファイル（~/.config/sbxd/profiles/NAME.toml）。
 
 WORKTREE ごとに、その名前（"app__feature" なら "app"）のプロファイルを読み、合わせて使う（app と core を渡せば、両方が効く）。
 - [mounts] ro、rw、[links] exclude、[env] pass、secrets、[expose] bins は和にする（rw は、書き込み可の worktree として足す）
@@ -7,7 +7,6 @@ WORKTREE ごとに、その名前（"app__feature" なら "app"）のプロフ�
 --profile NAME を指定すると、そのプロファイルだけを、すべての WORKTREE に使う。
 """
 import os
-import shutil
 import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -118,17 +117,3 @@ def apply_profiles(config, applied):
                 db_files.append((wt, list(p.db.settings_files)))
     return merged, extra_rw, db_files
 
-
-def copy_legacy_config(sbxd_dir, sbx_dir):
-    """sbxd の設定がなければ、sbx の config.toml と profiles/ を、初回だけコピーする（その後は同期しない）。コピーしたものを返す。"""
-    sbxd_dir, sbx_dir = Path(sbxd_dir), Path(sbx_dir)
-    copied = []
-    if not (sbxd_dir / "config.toml").exists() and (sbx_dir / "config.toml").is_file():
-        sbxd_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(os.path.realpath(sbx_dir / "config.toml"), sbxd_dir / "config.toml")
-        copied.append(sbxd_dir / "config.toml")
-    if not (sbxd_dir / "profiles").exists() and (sbx_dir / "profiles").is_dir():
-        sbxd_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(os.path.realpath(sbx_dir / "profiles"), sbxd_dir / "profiles")
-        copied.append(sbxd_dir / "profiles")
-    return copied

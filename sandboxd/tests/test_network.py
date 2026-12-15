@@ -86,22 +86,12 @@ class AllowlistTest(unittest.TestCase):
     def test_existing_is_used(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "allowlist.txt").write_text("a.com\n")
-            self.assertEqual(network.ensure_allowlist(d, "/nonexistent"), Path(d) / "allowlist.txt")
+            self.assertEqual(network.allowlist_path(d), Path(d) / "allowlist.txt")
 
-    def test_copied_once_from_legacy(self):
-        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as old:
-            legacy = Path(old) / "allowlist.txt"
-            legacy.write_text("a.com\n")
-            target = Path(d) / "sbxd"
-            path = network.ensure_allowlist(target, legacy)
-            self.assertEqual(path.read_text(), "a.com\n")
-            legacy.write_text("b.com\n")                                    # その後は同期しない
-            self.assertEqual(network.ensure_allowlist(target, legacy).read_text(), "a.com\n")
-
-    def test_missing_both(self):
+    def test_missing_is_an_error(self):
         with tempfile.TemporaryDirectory() as d:
-            with self.assertRaises(SbxdError):
-                network.ensure_allowlist(d, "/nonexistent")
+            with self.assertRaisesRegex(SbxdError, "許可リストがありません"):
+                network.allowlist_path(d)
 
 
 if __name__ == "__main__":

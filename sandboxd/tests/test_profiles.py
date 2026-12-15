@@ -89,24 +89,6 @@ class ProfilesTest(unittest.TestCase):
                 profiles.load_profile("bad", self.dir)
 
 
-class CopyLegacyTest(unittest.TestCase):
-    def test_copy_once(self):
-        with tempfile.TemporaryDirectory() as d:
-            old, new = Path(d) / "sbx", Path(d) / "sbxd"
-            (old / "profiles").mkdir(parents=True)
-            (old / "config.toml").write_text("[env]\n")
-            (old / "profiles/rx_1.toml").write_text("[env]\n")
-            self.assertEqual(profiles.copy_legacy_config(new, old), [new / "config.toml", new / "profiles"])
-            self.assertTrue((new / "profiles/rx_1.toml").is_file())
-            (old / "config.toml").write_text("[env]\npass = ['X']\n")
-            self.assertEqual(profiles.copy_legacy_config(new, old), [])
-            self.assertEqual((new / "config.toml").read_text(), "[env]\n")
-
-    def test_nothing_to_copy(self):
-        with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(profiles.copy_legacy_config(Path(d) / "a", Path(d) / "b"), [])
-
-
 class PickTest(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()

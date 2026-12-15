@@ -81,7 +81,7 @@ fzf の候補は、環境変数 `REPOS`（`:` 区切りのディレクトリ）�
 | agent | `sandbox` | `sandbox-d`（コマンド置換を含むコマンドは、例外なく自動承認しない） |
 | 専用コマンド | `sbx-glab`、`sbx-issue-note`、`sbx-backlog` | `sbxd-glab`、`sbxd-issue-note`、`sbxd-backlog` |
 | `--` の後ろ | Kiro への引数 | 同じ（任意のコマンドは `sbxd exec`） |
-| 設定 | `~/.config/sbx/` | `~/.config/sbxd/`（初回だけ、`~/.config/sbx/` からコピーする） |
+| 設定 | `~/.config/sbx/` | `~/.config/sbxd/` |
 | クリップボード | unix ソケットの中継 | 内部ネットワークのゲートウェイ IP の TCP と、セッションごとの合言葉 |
 
 ## 準備
@@ -102,7 +102,8 @@ fzf の候補は、環境変数 `REPOS`（`:` 区切りのディレクトリ）�
 | `~/.config/sbxd/db.toml` | DB の専用ロールの資格情報（権限 600）。`user` と `password` |
 | `~/.config/sbxd/gitlab_token` | GitLab のトークン（権限 600。任意）。なければ、環境変数 `GITLAB_TOKEN` |
 
-`config.toml` と `profiles/`、`allowlist.txt`、`db.toml` は、`~/.config/sbxd/` になければ、初回だけ `~/.config/sbx/` からコピーします。その後は同期しません。
+`allowlist.txt` と `db.toml` は、なければ起動を止めます（作り方を案内します）。`config.toml` と `profiles/` は、なくても動きます。
+この環境では、`config.toml`、`allowlist.txt`、`profiles/` を dotfiles-private の `sandboxd/` に置き、ansible の `dotfiles_private` ロールがリンクを作ります。`db.toml` は、ansible の `sandbox_db` ロールが作ります。
 
 ```toml
 [env]

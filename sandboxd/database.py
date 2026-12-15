@@ -26,23 +26,11 @@ def credentials_path(environ, home):
     return Path(environ.get("SBXD_DB_CREDENTIALS") or Path(home) / ".config/sbxd/db.toml")
 
 
-def ensure_credentials(path, legacy):
-    """資格情報のパス。なければ、sbx のものを、初回だけ（権限 600 で）コピーする。どちらもなければ SbxdError。"""
-    path = Path(path)
-    if path.is_file():
-        return path
-    if Path(legacy).is_file():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(Path(legacy).read_bytes())
-        return path
-    raise SbxdError(f"DB の資格情報がありません: {path}（ansible の sandbox_db ロールで作成してください）")
-
-
 def load_credentials(path):
     """専用ロールの (ユーザー名, パスワード)。権限が緩い、形式が不正なときは失敗する（値は表示しない）。"""
     path = Path(path)
+    if not path.is_file():
+        raise SbxdError(f"DB の資格情報がありません: {path}（ansible の sandbox_db ロールで作成してください）")
     if stat.S_IMODE(path.stat().st_mode) & 0o077:
         raise SbxdError(f"{path} の権限が緩すぎます（600 にしてください）")
     try:
