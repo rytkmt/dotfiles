@@ -246,7 +246,7 @@ function ekirop() {
 alias pwdcp='pwd|clipcopy'
 
 function flon() {
-  sed -e 's/:.*$//' | grep -v '^D' | sed -e 's/^\s\?[AMURD\?]\{1,2\}\s\+//' | sed -e 's/^.*\ ->\ //' | uniq
+  sed -e 's/:.*$//' | grep -v '^D' | sed -E 's/^[[:space:]]?[AMURD?]{1,2}[[:space:]]+//' | sed -e 's/^.* -> //' | uniq
 }
 function vimtemp() {
   vim -c "Tempe $1"
@@ -347,7 +347,7 @@ function ln_with_relative_path() {
 }
 
 function vimqf() {
-  local tempfile=$(mktemp)
+  local tempfile=$(mktemp "${TMPDIR:-/tmp}/vimqf.XXXXXX")
 
   sed -e 's/$/:1:-/' > $tempfile | vim -q $tempfile -c "copen"
 }
