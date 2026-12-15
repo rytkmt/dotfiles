@@ -51,6 +51,23 @@
     - { src: kiro/settings/cli.json,        dest: .kiro/settings/cli.json }
     - { src: kiro/settings/kiro_cli_theme.json, dest: .kiro/settings/kiro_cli_theme.json }
 
+- name: Ensure ~/.config/sbxd exists (private; also holds the DB credentials)
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.config/sbxd"
+    state: directory
+    mode: '0700'
+
+- name: Create sbxd symlinks (config, allowlist and profiles)
+  ansible.builtin.file:
+    src: "{{ dotfiles_private_dir }}/{{ item.src }}"
+    dest: "{{ ansible_env.HOME }}/{{ item.dest }}"
+    state: link
+    force: true
+  loop:
+    - { src: sandboxd/config.toml,   dest: .config/sbxd/config.toml }
+    - { src: sandboxd/allowlist.txt, dest: .config/sbxd/allowlist.txt }
+    - { src: sandboxd/profiles,      dest: .config/sbxd/profiles }
+
 - name: Ensure ~/.config/sbx exists (private; also holds the DB credentials)
   ansible.builtin.file:
     path: "{{ ansible_env.HOME }}/.config/sbx"
