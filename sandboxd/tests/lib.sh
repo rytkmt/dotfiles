@@ -19,3 +19,19 @@ sbxd_wait_clean() {
   while [ $SECONDS -lt $end ]; do [ -z "$(sbxd_leftover)$(sbxd_leftover_nets)" ] && return 0; sleep 0.5; done
   [ -z "$(sbxd_leftover)$(sbxd_leftover_nets)" ]
 }
+
+# 裏で起動した sbxd（script(1) ごと）を止め、そのコンテナなどの後始末を待つ（テストが途中で失敗したときの trap 用）。
+# 後始末を待ってから一時ディレクトリを消す（消したあとに、動いているコンテナのバインドの元を、docker が root で作り直さないように）。
+sbxd_stop_bg() {
+  local p
+  for p in "$@"; do
+    [ -n "$p" ] && kill -0 "$p" 2>/dev/null || continue
+    pkill -TERM -P "$p" 2>/dev/null || true
+    kill -TERM "$p" 2>/dev/null || true
+  done
+  for p in "$@"; do
+    [ -n "$p" ] || continue
+    for _ in $(seq 1 40); do kill -0 "$p" 2>/dev/null || break; sleep 0.5; done
+  done
+  sbxd_wait_clean 30 >/dev/null 2>&1 || true
+}
