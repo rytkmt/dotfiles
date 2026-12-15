@@ -56,7 +56,7 @@ def check_bind(path):
         raise SbxdError(reason)
 
 
-def home_mounts(entries, home, mode, label):
+def home_mounts(entries, home, mode, label, extra_denied=(), extra_exceptions=()):
     """[mounts] ro（rw）の各項目の docker run の引数と、警告。~ と glob を展開し、リンクは実体を見せる。
 
     ないものは無視する（docker に作らせると、ホストに root のものができる）。見せてはいけないもの（~/.ssh など）はエラー。
@@ -71,7 +71,7 @@ def home_mounts(entries, home, mode, label):
             warnings.append(f"見つからないため無視します: [mounts] {label} の {entry}")
             continue
         for m in matches:
-            reason = mount_denied_reason(m, home)
+            reason = mount_denied_reason(m, home, extra_denied, extra_exceptions)
             if reason:
                 raise SbxdError(f"[mounts] {label} の {entry}（{m}）: {reason}")
             check_bind(m)
@@ -181,7 +181,9 @@ def build_run_args(worktrees, config, home, environ, uid, gid, image=IMAGE, comm
         if name in environ:
             args += ["--env", f"{name}={environ[name]}"]
     for entries, mode, label in ((config.ro, "ro", "ro"), (config.rw, "rw", "rw")):
-        mount_args, warnings = home_mounts(entries, home, mode, label)
+        from .links import home_relative          # links は dockerargs を使わないが、循環を避けて関数の中で読む
+        mount_args, warnings = home_mounts(entries, home, mode, label, home_relative(config.deny),
+                                           home_relative(config.deny_exceptions))
         args += mount_args
         for w in warnings:
             warn(w)

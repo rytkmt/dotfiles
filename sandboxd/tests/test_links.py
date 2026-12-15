@@ -92,10 +92,49 @@ class DeniedTest(unittest.TestCase):
     def test_denied(self):
         home = Path("/home/u")
         self.assertIsNotNone(links.denied_reason("/home/u/.ssh/id_rsa", home))
-        self.assertIsNotNone(links.denied_reason("/home/u/git/dotfiles-private/x", home))
+        self.assertIsNone(links.denied_reason("/home/u/git/private-repo/x", home))      # 基盤の一覧にはない
+        self.assertIsNotNone(links.denied_reason("/home/u/git/private-repo/x", home, ("git/private-repo",)))
         self.assertIsNotNone(links.denied_reason("/home/u/.config/sbxd/db.toml", home))
         self.assertIsNotNone(links.denied_reason("/home/u", home))
         self.assertIsNone(links.denied_reason("/home/u/git/dev_settings/x.key", home))
+
+
+class ConfiguredDenyTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.home = Path(os.path.realpath(d.name))
+        for p in ("git/private/kiro/references", "git/private/secret", ".kiro/outputs"):
+            (self.home / p).mkdir(parents=True)
+
+    def test_home_relative(self):
+        self.assertEqual(links.home_relative(["~/git/private/", "~/a/b"]), ("git/private", "a/b"))
+
+    def test_mount_deny_and_exceptions(self):
+        deny, exc = ("git/private",), ("git/private/kiro/references",)
+        self.assertIsNotNone(links.mount_denied_reason(self.home / "git/private/secret", self.home, deny, exc))
+        self.assertIsNone(links.mount_denied_reason(self.home / "git/private/kiro/references", self.home, deny, exc))
+        self.assertIsNotNone(links.mount_denied_reason(self.home / "git", self.home, deny, exc))     # 含むものも見せない
+        self.assertIsNone(links.mount_denied_reason(self.home / "git/private/secret", self.home))  # 設定がなければ見せる
+        self.assertIsNone(links.mount_denied_reason(self.home / ".kiro/outputs", self.home))       # 基盤の例外
+
+    def test_config(self):
+        c = parse_config({"mounts": {"deny": ["~/git/private"], "deny_exceptions": ["~/git/private/kiro/references"]}})
+        self.assertEqual((c.deny, c.deny_exceptions), (["~/git/private"], ["~/git/private/kiro/references"]))
+        for bad in ({"mounts": {"deny": ["/etc"]}}, {"mounts": {"deny": ["~/"]}}, {"mounts": {"deny_exceptions": ["~/../x"]}}):
+            with self.subTest(bad=bad), self.assertRaises(SbxdError):
+                parse_config(bad)
+
+    def test_build_run_args_uses_config_deny(self):
+        from sandboxd.config import Config
+        from sandboxd.dockerargs import build_run_args
+        with tempfile.TemporaryDirectory() as wt:
+            cfg = Config(ro=["~/git/private/kiro/references"], deny=["~/git/private"],
+                         deny_exceptions=["~/git/private/kiro/references"])
+            a = build_run_args([wt], cfg, self.home, {}, 1, 1)
+            self.assertTrue([x for x in a if x.endswith("/git/private/kiro/references:ro")])
+            with self.assertRaises(SbxdError):
+                build_run_args([wt], Config(ro=["~/git/private/secret"], deny=["~/git/private"]), self.home, {}, 1, 1)
 
 
 class LinksConfigTest(unittest.TestCase):

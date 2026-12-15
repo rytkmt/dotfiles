@@ -228,6 +228,7 @@ def run(args, environ=None, home=None):
         db_relay = database.relay_run_args(net.network, session, image, config.db, db_user, uid, gid)
     mounted = [*worktrees, *(os.path.realpath(expand(p, home)) for p in (*config.ro, *config.rw))]
     link_args, excluded_links, skipped_links = links.link_mount_args(worktrees, config.link_exclude, mounted, home,
+                                                                     extra_denied=links.home_relative(config.deny),
                                                                      skip_targets=targets or [])
     extra += link_args
     if args.verbose or args.dry_run:

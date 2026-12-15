@@ -28,6 +28,8 @@ class Config:
     secret_env: list = field(default_factory=list)   # 秘密の環境変数名（渡し方は別タスク。ここでは名前だけ持つ）
     ro: list = field(default_factory=list)           # 読み取り専用で見せるパス
     rw: list = field(default_factory=list)           # 書き込み可で見せるパス
+    deny: list = field(default_factory=list)         # 基盤の一覧に足して、見せてはいけないもの（~/ で始まるパス。中を含む）
+    deny_exceptions: list = field(default_factory=list)   # 見せてはいけないものの中でも、[mounts] ro / rw で見せてよいもの
     state: list = field(default_factory=list)        # sbxd 専用の書き込み可の領域（~ の下。末尾が / ならディレクトリ）
     shell: str = None                                # tmux で開くシェル（既定は /bin/bash）
     gitlab_host: str = None                          # glab と git（HTTPS）で使う GitLab のホスト名（会社固有の値。設定ファイルにだけ書く）
@@ -114,7 +116,7 @@ def parse_config(data, source="config"):
     env, mounts, cache = data.get("env", {}), data.get("mounts", {}), data.get("cache", {})
     gitlab = data.get("gitlab", {})
     db_table, links = data.get("db", {}), data.get("links", {})
-    for section, table, keys in (("env", env, {"pass", "secrets"}), ("mounts", mounts, {"ro", "rw", "state"}),
+    for section, table, keys in (("env", env, {"pass", "secrets"}), ("mounts", mounts, {"ro", "rw", "state", "deny", "deny_exceptions"}),
                                  ("cache", cache, {"bundle"}), ("gitlab", gitlab, {"host", "token_env"}),
                                  ("links", links, {"exclude"}), ("shell", data.get("shell", {}), {"path"})):
         unknown = set(table) - keys
@@ -145,6 +147,12 @@ def parse_config(data, source="config"):
     shell = data.get("shell", {}).get("path")
     if shell is not None and not (isinstance(shell, str) and shell.startswith("/")):
         raise SbxdError(f"{source}: [shell] path は、絶対パスにしてください")
+    deny = _str_list(mounts, "deny", source, "mounts")
+    deny_exceptions = _str_list(mounts, "deny_exceptions", source, "mounts")
+    for name, entries in (("deny", deny), ("deny_exceptions", deny_exceptions)):
+        for entry in entries:
+            if not entry.startswith("~/") or entry.rstrip("/") == "~" or ".." in Path(entry[2:]).parts:
+                raise SbxdError(f"{source}: [mounts] {name} は、~/ で始まる、ホームの中のパスにしてください: {entry}")
     state = _str_list(mounts, "state", source, "mounts")
     for entry in state:
         if not entry.startswith("~/") or entry.rstrip("/") == "~" or ".." in Path(entry[2:]).parts:
@@ -159,6 +167,7 @@ def parse_config(data, source="config"):
                   secret_env=_str_list(env, "secrets", source, "env"),
                   ro=_str_list(mounts, "ro", source, "mounts"),
                   rw=_str_list(mounts, "rw", source, "mounts"), state=state, shell=shell,
+                  deny=deny, deny_exceptions=deny_exceptions,
                   db=parse_db(db_table, source) if "db" in data else None,
                   link_exclude=_str_list(links, "exclude", source, "links"),
                   agent_name=agent_name, agent_settings=agent,

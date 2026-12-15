@@ -17,8 +17,8 @@ SKIP_DIRS = {".git", "vendor", "node_modules", "tmp", "log", "coverage"}
 # リンク先でも見せないもの（ホームからの相対パス）。中にこれらを含むディレクトリも、見せない。
 DENIED_HOME_PATHS = (".ssh", ".aws", ".gnupg", ".netrc", ".git-credentials", ".docker", ".kube", ".config/gh",
                      ".config/glab-cli", ".zprofile.local", ".zsh_history", ".bash_history", ".kiro",
-                     ".local/share/kiro-cli", ".local/share/sbx", ".local/share/sbxd", ".config/sbx", ".config/sbxd",
-                     "git/dotfiles-private")
+                     ".local/share/kiro-cli", ".local/share/sbxd", ".config/sbxd")
+# 環境ごとに足すものは、設定の [mounts] deny と deny_exceptions に書く（~/ で始まるパス）。
 
 
 def is_under(path, parent):
@@ -27,26 +27,32 @@ def is_under(path, parent):
 
 
 # 見せてはいけないものの中でも、設定ファイルの [mounts] で、例外として見せてよいもの（ホームからの相対パス）
-DENIED_EXCEPTIONS = (".kiro/outputs", "git/dotfiles-private/kiro/references")   # Kiro の成果物、steering が読む手順のメモ
+DENIED_EXCEPTIONS = (".kiro/outputs",)   # Kiro の成果物
 
 
-def mount_denied_reason(path, home):
+def home_relative(entries):
+    """設定の [mounts] deny / deny_exceptions（~/ で始まるパス）を、ホームからの相対パスにする。"""
+    return tuple(e[2:].rstrip("/") for e in entries)
+
+
+def mount_denied_reason(path, home, extra_denied=(), extra_exceptions=()):
     """設定ファイルの [mounts] ro / rw に書いたものが、見せてはいけないものなら、その理由（例外は許す）。"""
     home = Path(os.path.realpath(home))
+    exceptions = (*DENIED_EXCEPTIONS, *extra_exceptions)
     for c in {Path(os.path.abspath(path)), Path(os.path.realpath(path))}:
-        if any(is_under(c, Path(os.path.realpath(home / e))) or is_under(c, home / e) for e in DENIED_EXCEPTIONS):
+        if any(is_under(c, Path(os.path.realpath(home / e))) or is_under(c, home / e) for e in exceptions):
             continue
-        reason = denied_reason(c, home)
+        reason = denied_reason(c, home, extra_denied)
         if reason:
             return reason
     return None
 
 
-def denied_reason(path, home):
-    """path が、秘密の置き場に当たるか、それを含むなら、その理由。問題なければ None。"""
+def denied_reason(path, home, extra_denied=()):
+    """path が、秘密の置き場（基盤の一覧と、設定の [mounts] deny）に当たるか、それを含むなら、その理由。問題なければ None。"""
     home = Path(os.path.realpath(home))
     real = Path(os.path.realpath(path))
-    for rel in DENIED_HOME_PATHS:
+    for rel in (*DENIED_HOME_PATHS, *extra_denied):
         denied = Path(os.path.realpath(home / rel))
         if is_under(real, denied) or is_under(denied, real):
             return f"~/{rel} に当たるため、見せません"
@@ -55,7 +61,7 @@ def denied_reason(path, home):
     return None
 
 
-def scan_links(worktree, exclude, mounted, home):
+def scan_links(worktree, exclude, mounted, home, extra_denied=()):
     """worktree 内のシンボリックリンクを調べ、見せるリンク先を返す。
 
     戻り値: (見せるリンク先のリスト, 除外したリンク, 見せなかったリンクとその理由)
@@ -81,8 +87,8 @@ def scan_links(worktree, exclude, mounted, home):
                 skipped.append(f"{rel}: ディレクトリへのリンクは見せません")
             elif any(is_under(target, m) for m in mounted):
                 skipped.append(f"{rel}: すでに見えるパス")
-            elif denied_reason(target, home):
-                skipped.append(f"{rel}: {denied_reason(target, home)}")
+            elif denied_reason(target, home, extra_denied):
+                skipped.append(f"{rel}: {denied_reason(target, home, extra_denied)}")
             elif target not in included:
                 included.append(target)
         dirs[:] = [] if depth >= MAX_DEPTH else [
@@ -90,14 +96,14 @@ def scan_links(worktree, exclude, mounted, home):
     return included, excluded, skipped
 
 
-def link_mount_args(worktrees, exclude, mounted, home, skip_targets=()):
+def link_mount_args(worktrees, exclude, mounted, home, skip_targets=(), extra_denied=()):
     """見せるリンク先の docker run の引数と、(除外したリンク, 見せなかったリンク)。
 
     skip_targets: 別の仕組みで重ねるファイル（DB の資格情報を差し替えた設定ファイルなど）。同じパスに2回バインドしない。
     """
     args, all_excluded, all_skipped, seen = [], [], [], set(map(Path, skip_targets))
     for wt in worktrees:
-        included, excluded, skipped = scan_links(wt, exclude, mounted, home)
+        included, excluded, skipped = scan_links(wt, exclude, mounted, home, extra_denied)
         for target in included:
             if target not in seen:
                 seen.add(target)

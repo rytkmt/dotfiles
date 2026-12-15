@@ -116,6 +116,8 @@ secrets = ["GITLAB_TOKEN"]               # 一時ファイル経由で渡す（�
 ro = ["~/.zshrc", "~/.config/nvim"]      # 読み取り専用で見せる（~ と glob。リンクは実体を見せる。ないものは無視）
 rw = ["~/.kiro/outputs"]                 # ホストのものを、書き込み可で共有する
 state = ["~/.zsh_history", "~/.local/state/nvim/"]   # sbxd 専用の書き込み可の領域（~/.local/share/sbxd/state/ に残る）
+deny = ["~/git/private-repo"]             # 見せてはいけないもの（基盤の一覧に足す。中を含む。ro / rw に書いても、リンクの先でも見せない）
+deny_exceptions = ["~/git/private-repo/notes"]   # その中でも、ro / rw で見せてよいもの
 
 [shell]
 path = "/usr/bin/zsh"                    # tmux で開くシェル（既定は /bin/bash）
@@ -156,8 +158,8 @@ database_prefix = "test_app"             # スロットの DB 名は、これに
 
 `ro`、`rw`、`links`、`env`、`expose` は和にします。`[gitlab]` と、`[db]` の `settings_files` 以外は、食い違うとエラーです。
 `[db]` の `settings_files` は、そのプロファイルの worktree にだけ適用します。`--profile NAME` で、1つのプロファイルをすべての worktree に使えます。
-見せてはいけないもの（`~/.ssh`、`~/.aws`、`~/.kiro`、`~/git/dotfiles-private` など）を `ro` や `rw` に書くとエラーです。
-ただし `~/.kiro/outputs` と `~/git/dotfiles-private/kiro/references` は、例外として見せられます。
+見せてはいけないもの（基盤の一覧の `~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.kiro`、`~/.config/sbxd` などと、設定の `[mounts] deny`）を `ro` や `rw` に書くとエラーです。
+ただし `~/.kiro/outputs` と、設定の `[mounts] deny_exceptions` は、例外として見せられます。
 
 ## 許可リストの運用
 
