@@ -39,6 +39,7 @@ class Config:
     agent_settings: dict = field(default_factory=dict)   # [agent] の name 以外（エージェントごとに解釈する）
     link_exclude: list = field(default_factory=list)     # 見せないリンクのキーワード（production と staging は常に除外）
     bundle_cache: str = "bind"
+    image_extra: list = field(default_factory=list)  # イメージに重ねる拡張（Dockerfile のあるディレクトリ。/ か ~/ で始まるパス）
     expose_bins: list = field(default_factory=list)  # コンテナの PATH（/opt/sbxd/bin）に、読み取り専用で見せるホストのコマンド
     ruby_default: str = None                         # .ruby-version がない worktree で使う Ruby の版（省略時は、ホストの ~/.rbenv/version）
     clipboard: bool = False                          # クリップボードの中継（[clipboard] enabled。paste でホストの中身が読めるので、既定は無効）
@@ -107,10 +108,10 @@ def parse_gitlab_table(table, source):
 
 
 def parse_config(data, source="config"):
-    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "clipboard", "ruby", "expose"}
+    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "clipboard", "ruby", "expose", "image"}
     if unknown:
         raise SbxdError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
-    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "clipboard", "ruby", "expose"):
+    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "clipboard", "ruby", "expose", "image"):
         if not isinstance(data.get(name, {}), dict):
             raise SbxdError(f"{source}: [{name}] はテーブルにしてください")
     env, mounts, cache = data.get("env", {}), data.get("mounts", {}), data.get("cache", {})
@@ -138,6 +139,13 @@ def parse_config(data, source="config"):
     if clip_lemonade is not None and not (isinstance(clip_lemonade, str) and clip_lemonade.startswith(("/", "~/"))):
         raise SbxdError(f"{source}: [clipboard] lemonade は、/ か ~/ で始まるパスにしてください")
     expose_bins = parse_expose(data.get("expose", {}), source)
+    image = data.get("image", {})
+    if set(image) - {"extra"}:
+        raise SbxdError(f"{source}: [image] の知らない項目です: {', '.join(sorted(set(image) - {'extra'}))}")
+    image_extra = _str_list(image, "extra", source, "image")
+    for e in image_extra:
+        if not e.startswith(("/", "~/")):
+            raise SbxdError(f"{source}: [image] extra は、/ か ~/ で始まるパスにしてください: {e}")
     ruby = data.get("ruby", {})
     if set(ruby) - {"default"}:
         raise SbxdError(f"{source}: [ruby] の知らない項目です: {', '.join(sorted(set(ruby) - {'default'}))}")
@@ -172,7 +180,7 @@ def parse_config(data, source="config"):
                   link_exclude=_str_list(links, "exclude", source, "links"),
                   agent_name=agent_name, agent_settings=agent,
                   gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache, clipboard=clip_enabled, clipboard_lemonade=clip_lemonade, ruby_default=ruby_default,
-                  expose_bins=expose_bins)
+                  expose_bins=expose_bins, image_extra=image_extra)
 
 
 def load_config(path=None):

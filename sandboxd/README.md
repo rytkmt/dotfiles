@@ -89,7 +89,10 @@ sbx からの移行の記録として残しています。
 ## 準備
 
 1. Docker が使えること（`docker` コマンドと、デーモン）。`docker` グループは、ホストの root と同じ強さの権限です。
-2. イメージ: 初回の起動で自動でビルドされます（数分）。手動なら `sbxd build`。`sandboxd/docker/` の中身を変えると、次の起動で作り直します（タグに入力のハッシュを含む）。kiro-cli と Node などの版は、`sandboxd/docker/Dockerfile` の `ARG` で固定しています。
+2. イメージ: 初回の起動で自動でビルドされます（数分）。この環境で使う道具は、基盤の `Dockerfile` ではなく、拡張に書きます（設定の `[image] extra`）。
+   拡張の `Dockerfile` は、`ARG BASE` と `FROM ${BASE}` で始めます（`BASE` に、下の層のタグが渡ります。1行目に `# check=skip=InvalidDefaultArgInFrom` を書くと、既定値がないことの警告が出ません）。
+   拡張の層のタグは、下の層のタグと拡張の中身のハッシュで決まるので、どちらかを変えると、次の起動で作り直されます。
+   手動なら `sbxd build`。`sandboxd/docker/` の中身を変えると、次の起動で作り直します（タグに入力のハッシュを含む）。kiro-cli と Node などの版は、`sandboxd/docker/Dockerfile` の `ARG` で固定しています。
 3. Ruby: 使う版を、`sbxd prepare 3.4.13` のように入れてください（ビルドに数分。外へ自由に通信します）。worktree の `.ruby-version` の版や、既定の版がキャッシュにないときは、起動時に、この案内を警告で出します（起動は止めません。その版の Ruby は、使えません）。
 4. Kiro: ホストでログインしていれば、作業は要りません（認証の行をコピーします）。ホストで未ログインなら、中で `kiro-cli login --use-device-flow` を実行します。
 5. agent `sandbox-d`: `~/.kiro/agents/sandbox-d.json`（dotfiles-private の生成物へのリンク。ansible の `dotfiles_private` ロールが作る）。
@@ -125,6 +128,9 @@ path = "/usr/bin/zsh"                    # tmux で開くシェル（既定は /
 [clipboard]
 enabled = true                           # ホストのクリップボードの中継（copy と paste だけ）。既定は false（paste で、中からホストの中身が読めるため）
 # lemonade = "~/.local/bin/lemonade"     # 任意。PATH にない lemonade の場所。ホストで使うコマンドは、これ → lemonade → pbcopy → wl-copy → xclip → xsel の順
+
+[image]
+extra = ["~/my-sbxd/image"]              # 基盤のイメージに重ねる拡張（Dockerfile のあるディレクトリ。書いた順に重ねる）
 
 [expose]
 bins = ["~/bin/pspe", "slotlock"]        # コンテナの PATH（/opt/sbxd/bin）に、読み取り専用で見せるホストのコマンド

@@ -22,8 +22,25 @@ def context_hash(directory=DOCKER_DIR):
     return h.hexdigest()[:12]
 
 
-def image_tag(directory=DOCKER_DIR):
-    return f"{REPOSITORY}:{context_hash(directory)}"
+def _extra_tag(base_tag, directory):
+    """拡張の層のタグ。下の層のタグと、拡張のディレクトリの中身のハッシュから決める（どちらが変わっても、作り直す）。"""
+    h = hashlib.sha256(f"{base_tag}\0{context_hash(directory)}".encode()).hexdigest()[:12]
+    return f"{REPOSITORY}:ext-{h}"
+
+
+def check_extras(extras):
+    for d in extras:
+        if not (Path(d) / "Dockerfile").is_file():
+            raise SbxdError(f"[image] extra の {d} に Dockerfile がありません")
+
+
+def image_tag(directory=DOCKER_DIR, extras=()):
+    """使うイメージのタグ（拡張があれば、いちばん上の層のもの）。ビルドはしない。"""
+    check_extras(extras)
+    tag = f"{REPOSITORY}:{context_hash(directory)}"
+    for d in extras:
+        tag = _extra_tag(tag, d)
+    return tag
 
 
 def image_exists(tag):
@@ -31,12 +48,26 @@ def image_exists(tag):
     return r.returncode == 0
 
 
-def ensure_image(directory=DOCKER_DIR, force=False, out=None):
-    """タグのイメージがなければビルドする。タグを返す。"""
-    tag = image_tag(directory)
-    if not force and image_exists(tag):
-        return tag, False
-    r = subprocess.run(["docker", "build", "--tag", tag, str(directory)], stdout=out, stderr=out)
+def _build(tag, directory, out, build_args=()):
+    args = [a for k, v in build_args for a in ("--build-arg", f"{k}={v}")]
+    r = subprocess.run(["docker", "build", *args, "--tag", tag, str(directory)], stdout=out, stderr=out)
     if r.returncode != 0:
-        raise SbxdError(f"docker build が失敗しました（終了コード {r.returncode}）")
-    return tag, True
+        raise SbxdError(f"docker build が失敗しました（{directory}。終了コード {r.returncode}）")
+
+
+def ensure_image(directory=DOCKER_DIR, force=False, out=None, extras=()):
+    """基盤のイメージと、拡張の層（[image] extra。書いた順に重ねる）を、なければビルドする。(タグ, ビルドしたか) を返す。
+
+    拡張の Dockerfile は、ARG BASE と FROM ${BASE} で始める（BASE に、下の層のタグを渡す）。
+    """
+    check_extras(extras)
+    tag, built = f"{REPOSITORY}:{context_hash(directory)}", False
+    if force or not image_exists(tag):
+        _build(tag, directory, out)
+        built = True
+    for d in extras:
+        base, tag = tag, _extra_tag(tag, d)
+        if force or built or not image_exists(tag):
+            _build(tag, d, out, [("BASE", base)])
+            built = True
+    return tag, built

@@ -86,8 +86,13 @@ def run_clean(args):
     return 0
 
 
+def image_extras(config, home):
+    """設定の [image] extra を、絶対パスにする。"""
+    return [expand(e, home) for e in config.image_extra]
+
+
 def run_build(args):
-    tag, built = ensure_image(force=args.force)
+    tag, built = ensure_image(force=args.force, extras=image_extras(load_config(), Path.home()))
     print(f"{'ビルドしました' if built else 'ビルド済みです（変更なし）'}: {tag}")
     return 0
 
@@ -176,9 +181,9 @@ def run(args, environ=None, home=None):
                                         profiles.profile_dir(environ, home))
     config, extra_rw, db_files = profiles.apply_profiles(config, applied)
     if args.dry_run:
-        image = image_tag()
+        image = image_tag(extras=image_extras(config, home))
     else:
-        image, built = ensure_image()
+        image, built = ensure_image(extras=image_extras(config, home))
         if built:
             print(f"ビルドしました: {image}", file=sys.stderr)
     allowlist = network.allowlist_path(network.config_dir(environ, home))

@@ -79,6 +79,70 @@ class EnsureImageTest(unittest.TestCase):
                 build.ensure_image(self.dir)
 
 
+class ExtrasTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name)
+        for name, body in (("base", "FROM x\n"), ("ext1", "ARG BASE\nFROM ${BASE}\nRUN a\n"), ("ext2", "ARG BASE\nFROM ${BASE}\nRUN b\n")):
+            (self.root / name).mkdir()
+            (self.root / name / "Dockerfile").write_text(body)
+        self.base, self.e1, self.e2 = (str(self.root / n) for n in ("base", "ext1", "ext2"))
+
+    def run_ensure(self, existing, **kw):
+        calls = []
+
+        def fake_run(cmd, **_):
+            calls.append(cmd)
+            if cmd[:3] == ["docker", "image", "inspect"]:
+                return mock.Mock(returncode=0 if cmd[3] in existing else 1)
+            return mock.Mock(returncode=0)
+
+        with mock.patch.object(build.subprocess, "run", fake_run):
+            return build.ensure_image(self.base, **kw), [c for c in calls if c[1] == "build"]
+
+    def test_tags_are_stacked_and_stable(self):
+        t0 = build.image_tag(self.base)
+        t1 = build.image_tag(self.base, [self.e1])
+        t2 = build.image_tag(self.base, [self.e1, self.e2])
+        self.assertTrue(t1.startswith("sbxd:ext-") and t2.startswith("sbxd:ext-"))
+        self.assertEqual(len({t0, t1, t2}), 3)
+        self.assertEqual(t2, build.image_tag(self.base, [self.e1, self.e2]))
+        self.assertNotEqual(t2, build.image_tag(self.base, [self.e2, self.e1]))     # 順番も効く
+
+    def test_changing_the_base_or_an_extra_changes_the_tag(self):
+        before = build.image_tag(self.base, [self.e1])
+        (self.root / "ext1" / "Dockerfile").write_text("ARG BASE\nFROM ${BASE}\nRUN c\n")
+        self.assertNotEqual(before, build.image_tag(self.base, [self.e1]))
+        after_ext = build.image_tag(self.base, [self.e1])
+        (self.root / "base" / "Dockerfile").write_text("FROM y\n")
+        self.assertNotEqual(after_ext, build.image_tag(self.base, [self.e1]))
+
+    def test_builds_only_missing_layers_with_base_arg(self):
+        t0, t1 = build.image_tag(self.base), build.image_tag(self.base, [self.e1])
+        (tag, built), builds = self.run_ensure({t0}, extras=[self.e1])
+        self.assertEqual((tag, built), (t1, True))
+        self.assertEqual(builds, [["docker", "build", "--build-arg", f"BASE={t0}", "--tag", t1, self.e1]])
+        (tag, built), builds = self.run_ensure({t0, t1}, extras=[self.e1])
+        self.assertEqual((tag, built, builds), (t1, False, []))
+
+    def test_rebuilt_base_rebuilds_the_extras(self):
+        (tag, built), builds = self.run_ensure(set(), extras=[self.e1, self.e2])
+        self.assertEqual([b[-1] for b in builds], [self.base, self.e1, self.e2])
+
+    def test_missing_dockerfile(self):
+        (self.root / "empty").mkdir()
+        with self.assertRaisesRegex(SbxdError, "Dockerfile"):
+            build.image_tag(self.base, [str(self.root / "empty")])
+
+    def test_config(self):
+        from sandboxd.config import parse_config
+        self.assertEqual(parse_config({"image": {"extra": ["~/x/image"]}}).image_extra, ["~/x/image"])
+        for bad in ({"image": {"extra": ["rel"]}}, {"image": {"x": 1}}, {"image": {"extra": "~/x"}}):
+            with self.subTest(bad=bad), self.assertRaises(SbxdError):
+                parse_config(bad)
+
+
 class RealDockerfileTest(unittest.TestCase):
     def test_pinned_versions_and_no_ruby(self):
         text = (build.DOCKER_DIR / "Dockerfile").read_text()
