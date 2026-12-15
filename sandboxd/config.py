@@ -39,7 +39,8 @@ class Config:
     bundle_cache: str = "bind"
     expose_bins: list = field(default_factory=list)  # コンテナの PATH（/opt/sbxd/bin）に、読み取り専用で見せるホストのコマンド
     ruby_default: str = None                         # .ruby-version がない worktree で使う Ruby の版（省略時は、ホストの ~/.rbenv/version）
-    lemonade: str = None                             # ホストの lemonade（[lemonade] を書いたとき。使うのは T12）                       # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
+    clipboard: bool = False                          # クリップボードの中継（[clipboard] enabled。paste でホストの中身が読めるので、既定は無効）
+    clipboard_lemonade: str = None                   # [clipboard] lemonade（PATH にないときの lemonade の場所。書けば最初に使う）                             # ホストの lemonade（[lemonade] を書いたとき。使うのは T12）                       # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
 
 
 def config_path():
@@ -104,10 +105,10 @@ def parse_gitlab_table(table, source):
 
 
 def parse_config(data, source="config"):
-    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "lemonade", "ruby", "expose"}
+    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "clipboard", "ruby", "expose"}
     if unknown:
         raise SbxdError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
-    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "lemonade", "ruby", "expose"):
+    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "clipboard", "ruby", "expose"):
         if not isinstance(data.get(name, {}), dict):
             raise SbxdError(f"{source}: [{name}] はテーブルにしてください")
     env, mounts, cache = data.get("env", {}), data.get("mounts", {}), data.get("cache", {})
@@ -125,12 +126,15 @@ def parse_config(data, source="config"):
     host, token_env = parse_gitlab_table(gitlab, source) if "host" in gitlab else (None, gitlab.get("token_env", "GITLAB_TOKEN"))
     if not (isinstance(token_env, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token_env)):
         raise SbxdError(f"{source}: [gitlab] token_env は、環境変数の名前にしてください")
-    lemonade = data.get("lemonade", {})
-    if set(lemonade) - {"path"}:
-        raise SbxdError(f"{source}: [lemonade] の知らない項目です: {', '.join(sorted(set(lemonade) - {'path'}))}")
-    lemonade_path = lemonade.get("path", "~/.local/bin/lemonade") if "lemonade" in data else None
-    if lemonade_path is not None and not (isinstance(lemonade_path, str) and lemonade_path.startswith(("/", "~/"))):
-        raise SbxdError(f"{source}: [lemonade] path は、/ か ~/ で始まるパスにしてください")
+    clip = data.get("clipboard", {})
+    if set(clip) - {"enabled", "lemonade"}:
+        raise SbxdError(f"{source}: [clipboard] の知らない項目です: {', '.join(sorted(set(clip) - {'enabled', 'lemonade'}))}")
+    clip_enabled = clip.get("enabled", False)
+    if not isinstance(clip_enabled, bool):
+        raise SbxdError(f"{source}: [clipboard] enabled は、true か false にしてください")
+    clip_lemonade = clip.get("lemonade")
+    if clip_lemonade is not None and not (isinstance(clip_lemonade, str) and clip_lemonade.startswith(("/", "~/"))):
+        raise SbxdError(f"{source}: [clipboard] lemonade は、/ か ~/ で始まるパスにしてください")
     expose_bins = parse_expose(data.get("expose", {}), source)
     ruby = data.get("ruby", {})
     if set(ruby) - {"default"}:
@@ -158,7 +162,7 @@ def parse_config(data, source="config"):
                   db=parse_db(db_table, source) if "db" in data else None,
                   link_exclude=_str_list(links, "exclude", source, "links"),
                   agent_name=agent_name, agent_settings=agent,
-                  gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache, lemonade=lemonade_path, ruby_default=ruby_default,
+                  gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache, clipboard=clip_enabled, clipboard_lemonade=clip_lemonade, ruby_default=ruby_default,
                   expose_bins=expose_bins)
 
 

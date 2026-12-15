@@ -1,8 +1,12 @@
 """クリップボードの中継（copy と paste だけ）。sbx の sandbox/lemonade_broker.py を、TCP で待ち受けるようにしたもの。
 
-コンテナの中では、ホストの lemonade（WSL では Windows の exe）は動かない。中の lemonade（shims/lemonade）は、この中継に
-頼み、ホストの sbxd のプロセスの中で、ホストの lemonade を実行する。できるのは copy と paste だけ（open などは受け付けない）。
-ホストに lemonade がない（macOS など）ときは、bin/clipcopy と bin/clippaste が、ホストの pbcopy / pbpaste などを選んで実行する。
+コンテナの中からは、ホストのクリップボードに届かない（WSL の lemonade は Windows の exe、macOS の pbcopy はホストのもの）。
+中の clipcopy / clippaste / lemonade（shims/）は、この中継に頼み、ホストの sbxd のプロセスの中で、ホストのコマンドを実行する。
+できるのは copy と paste だけ（open などは受け付けない）。設定の [clipboard] enabled = true のときだけ起動する
+（paste で、コンテナの中から、ホストのクリップボードの中身が読めるため）。
+
+ホストで使うコマンドは、設定の [clipboard] lemonade（書けば、それを最初に使う）のあと、次の順に、PATH で見つかったもの:
+    lemonade → pbcopy / pbpaste（macOS）→ wl-copy / wl-paste（Wayland）→ xclip → xsel
 
 - 待ち受けは、そのセッションの内部ネットワークのゲートウェイ IP だけ（ほかのネットワークや、外からは届かない）。
 - 要求には、セッションごとの合言葉（秘密の一時ファイルで、コンテナに渡す）が要る。同じホストのほかのプロセスが、
@@ -14,45 +18,59 @@
     応答: b"OK\\n" + 本文（paste のとき） / b"ERR <理由>\\n"
 """
 import hmac
+import os
 import secrets
+import shutil
 import socketserver
 import subprocess
 import threading
-from pathlib import Path
 
 MAX_BYTES = 10 * 1024 * 1024
 TIMEOUT = 15
-TOKEN_ENV = "SBXD_LEMONADE_TOKEN"        # コンテナの中の環境変数（秘密の一時ファイルから、起動ラッパーが設定する）
-ADDRESS_FILE = "lemonade"                # run ディレクトリの中の、待ち受けのアドレス（秘密ではない）
-REPO_BIN = Path(__file__).resolve().parents[1] / "bin"
+TOKEN_ENV = "SBXD_CLIPBOARD_TOKEN"       # コンテナの中の環境変数（秘密の一時ファイルから、起動ラッパーが設定する）
+ADDRESS_FILE = "clipboard"               # run ディレクトリの中の、待ち受けのアドレス（秘密ではない）
+
+# (名前, copy のコマンド, paste のコマンド)。先頭の要素は、PATH で探す実行ファイルの名前
+BACKENDS = (
+    ("lemonade", ["lemonade", "copy"], ["lemonade", "paste"]),
+    ("pbcopy", ["pbcopy"], ["pbpaste"]),
+    ("wl-copy", ["wl-copy"], ["wl-paste", "--no-newline"]),
+    ("xclip", ["xclip", "-selection", "clipboard"], ["xclip", "-selection", "clipboard", "-o"]),
+    ("xsel", ["xsel", "--clipboard", "--input"], ["xsel", "--clipboard", "--output"]),
+)
 
 
-def host_argv(lemonade, op):
-    """ホストで実行するコマンド。lemonade があればそれ。なければ（macOS など）、bin/clipcopy と bin/clippaste
-    （ホストの pbcopy / pbpaste などを選ぶラッパー）。"""
-    if lemonade:
-        return [lemonade, "copy"] if op == "COPY" else [lemonade, "paste"]
-    return [str(REPO_BIN / ("clipcopy" if op == "COPY" else "clippaste"))]
+def find_backend(lemonade=None, which=shutil.which):
+    """ホストで使う (名前, copy の argv, paste の argv)。見つからなければ None。
+
+    lemonade（設定の [clipboard] lemonade）があれば、それを最初に使う。なければ、BACKENDS の順に PATH から探す。
+    """
+    if lemonade and os.access(lemonade, os.X_OK):
+        return "lemonade", [lemonade, "copy"], [lemonade, "paste"]
+    for name, copy, paste in BACKENDS:
+        if which(copy[0]) and which(paste[0]):
+            return name, copy, paste
+    return None
 
 
-def run_lemonade(lemonade, op, data=b""):
-    """ホストのクリップボードで copy か paste をする。戻り値は (成功したか, 本文か理由)。lemonade が None なら、ラッパーを使う。"""
-    argv = host_argv(lemonade, op)
-    name = "lemonade " if lemonade else "クリップボードのコマンド"     # lemonade の後ろの空白は、既存の文言（「lemonade が…」）を保つため
+def run_backend(backend, op, data=b""):
+    """ホストのクリップボードで copy か paste をする。戻り値は (成功したか, 本文か理由)。"""
+    name, copy, paste = backend
+    argv = copy if op == "COPY" else paste
     try:
         r = subprocess.run(argv, input=data, capture_output=True, timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
-        hint = "（Windows 側の lemonade のサーバーを確かめてください）" if lemonade else ""
-        return False, f"{name}が {TIMEOUT} 秒で応答しませんでした{hint}"
+        hint = "（Windows 側の lemonade のサーバーを確かめてください）" if name == "lemonade" else ""
+        return False, f"{name} が {TIMEOUT} 秒で応答しませんでした{hint}"
     except OSError as e:
-        return False, f"{name}を実行できません: {e}"
+        return False, f"{name} を実行できません: {e}"
     if r.returncode != 0:
         msg = (r.stderr or r.stdout).decode("utf-8", "replace").strip().replace("\n", " ")[:300]
-        return False, f"{name}が失敗しました（終了コード {r.returncode}）: {msg}"
+        return False, f"{name} が失敗しました（終了コード {r.returncode}）: {msg}"
     return True, r.stdout if op == "PASTE" else b""
 
 
-def handle_request(raw, lemonade, token, runner=run_lemonade):
+def handle_request(raw, backend, token, runner=run_backend):
     """要求のバイト列を受け取り、応答のバイト列を返す。"""
     given, sep, rest = raw.partition(b"\n")
     if not sep or not hmac.compare_digest(given, token.encode()):
@@ -63,14 +81,14 @@ def handle_request(raw, lemonade, token, runner=run_lemonade):
         return "ERR copy と paste だけを受け付けます\n".encode()
     if op == "PASTE" and body:
         return "ERR paste に本文は付けられません\n".encode()
-    ok, out = runner(lemonade, op, body)
+    ok, out = runner(backend, op, body)
     if not ok:
         return b"ERR " + out.encode("utf-8", "replace") + b"\n"
     return b"OK\n" + out
 
 
 class Broker:
-    def __init__(self, host, lemonade, token=None, runner=run_lemonade):
+    def __init__(self, host, backend, token=None, runner=run_backend):
         self.token = token or secrets.token_hex(16)
         broker = self
 
@@ -88,7 +106,7 @@ class Broker:
                 except OSError:
                     return
                 resp = ("ERR 本文が大きすぎます\n".encode() if size > MAX_BYTES + 64
-                        else handle_request(b"".join(chunks), lemonade, broker.token, runner))
+                        else handle_request(b"".join(chunks), backend, broker.token, runner))
                 try:
                     self.request.sendall(resp)
                 except OSError:

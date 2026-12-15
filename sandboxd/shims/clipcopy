@@ -1,0 +1,3 @@
+#!/bin/sh
+# sbxd の置き換え: コンテナの中の clipcopy [TEXT]。TEXT（なければ標準入力）を、ホストのクリップボードに入れる（sbxd-clipboard に頼む）。
+exec "$(dirname "$0")/sbxd-clipboard" --prog clipcopy copy "$@"

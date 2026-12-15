@@ -63,7 +63,7 @@ fzf の候補は、環境変数 `REPOS`（`:` 区切りのディレクトリ）�
 | git の作者 | ホストの `user.name` と `user.email` を、生成した gitconfig で渡す。GitLab の HTTPS は、credential helper がトークン（環境変数）を返す |
 | Ruby と gem | イメージには Ruby を入れない。`~/.cache/sbxd/rbenv/versions`（入れた版すべて）を、いつも読み取り専用で見せ、版の選択は、コンテナの中の `rbenv` が worktree ごとに行う（`.ruby-version`。なければ、ホストの `~/.rbenv/version` か、設定の `[ruby] default`）。gem は、1つの置き場（`~/.cache/sbxd/bundle`）を共有し、bundler が Ruby の ABI（`3.4.0` など）ごとに分ける |
 | 終わり方 | tmux を抜けると、コンテナ、ネットワーク、秘密の一時ディレクトリを後始末する。ペインを閉じたとき（SIGHUP、SIGTERM）も同じ。SIGKILL などで残ったものは、次の起動時か `sbxd clean` で消す |
-| ホストのコマンドの置き換え | `sandboxd/shims/` が、PATH の先頭（`/opt/sbxd/shims`）にある。`herdr-open-nvim`（中の tmux で開く）、`lemonade`（copy と paste だけ）、`sbxd-glab`、`sbxd-issue-note`、`sbxd-backlog`、`sbxd show`。`clipcopy`（`bin/clipcopy`。`~/.zshrc` の `pwdcp` などが使い、中の `lemonade` の shim に頼む）は、`/opt/sbxd/bin` に常に出る |
+| ホストのコマンドの置き換え | `sandboxd/shims/` が、PATH の先頭（`/opt/sbxd/shims`）にある。`herdr-open-nvim`（中の tmux で開く）、`clipcopy`、`clippaste`、`lemonade`（どれも copy と paste だけ。ホストの sbxd の中継に頼む）、`sbxd-glab`、`sbxd-issue-note`、`sbxd-backlog`、`sbxd show`。ホストのコマンドを見せたいときは、設定の `[expose] bins` |
 
 仕組み: コンテナは、内部ネットワークにだけつながります。プロキシ（`egress_proxy.py`）と DB の中継（`relay_out.py`）は、内部ネットワークと外向きの両方につながる、別のコンテナで動きます。
 コンテナの中の `127.0.0.1` の 5432 と 6379 は、起動ラッパー（`shims/sbxd-init`）が、中継のコンテナへ転送します（`shims/sbxd-relay`）。どれも Python の標準ライブラリだけです。
@@ -117,8 +117,9 @@ state = ["~/.zsh_history", "~/.local/state/nvim/"]   # sbxd 専用の書き込�
 [shell]
 path = "/usr/bin/zsh"                    # tmux で開くシェル（既定は /bin/bash）
 
-[lemonade]
-path = "~/.local/bin/lemonade"           # ホストの lemonade（copy と paste だけを中継する）。実行できないとき（macOS など）は、ホストの pbcopy / pbpaste などを使う（bin/clipcopy、bin/clippaste）。macOS では `[lemonade]` だけ書けばよい
+[clipboard]
+enabled = true                           # ホストのクリップボードの中継（copy と paste だけ）。既定は false（paste で、中からホストの中身が読めるため）
+# lemonade = "~/.local/bin/lemonade"     # 任意。PATH にない lemonade の場所。ホストで使うコマンドは、これ → lemonade → pbcopy → wl-copy → xclip → xsel の順
 
 [expose]
 bins = ["~/bin/pspe", "slotlock"]        # コンテナの PATH（/opt/sbxd/bin）に、読み取り専用で見せるホストのコマンド
@@ -279,7 +280,7 @@ bash sandboxd/tests/smoke_kiro.sh                   # Kiro の認証と置き場
 bash sandboxd/tests/smoke_profiles.sh               # プロファイル、--profile
 bash sandboxd/tests/smoke_tmux.sh                   # tmux（Kiro とシェル）、sbxd show、[mounts] state、後始末
 bash sandboxd/tests/smoke_herdr.sh                  # herdr のペインで Kiro と状態表示。Kiro のクレジットを少し使う。herdr の中で実行する
-bash sandboxd/tests/smoke_lemonade.sh               # クリップボードの中継。SMOKE_REAL_LEMONADE=1 で、本来のクリップボードも（元に戻す）
+bash sandboxd/tests/smoke_clipboard.sh              # クリップボードの中継（clipcopy、clippaste、lemonade）。SMOKE_REAL_CLIPBOARD=1 で、本来のクリップボードも（元に戻す）
 bash sandboxd/tests/smoke_cleanup.sh                # SIGKILL のあとの掃除
 ```
 
