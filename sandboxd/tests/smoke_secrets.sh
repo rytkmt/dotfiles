@@ -9,7 +9,8 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 sbxd="$root/bin/sbxd"
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+pid=""
+trap 'sbxd_stop_bg "$pid"; rm -rf "$tmp"' EXIT     # 途中で失敗しても、裏の sbxd を止めてから消す
 mkdir "$tmp/wt" "$tmp/conf" "$tmp/state" "$tmp/run"
 chmod 700 "$tmp/run"
 printf 'rubygems.org\n' > "$tmp/conf/allowlist.txt"

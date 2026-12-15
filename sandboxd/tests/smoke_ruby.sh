@@ -5,6 +5,8 @@
 #           RX1_WORKTREE（あれば、その bundle install も確かめる）。
 # SBXD_CACHE は、既定の ~/.cache/sbxd（作り直せるキャッシュ）。
 set -eu
+. "$(dirname "$0")/lib.sh"
+sbxd_baseline
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 sbxd="$root/bin/sbxd"
 version="${SMOKE_RUBY_VERSION:-3.4.13}"
@@ -17,7 +19,8 @@ for v in "$version" "$other" "$default"; do
 done
 
 wt="$(mktemp -d)"
-trap 'rm -rf "$wt"' EXIT
+p1="" p2=""
+trap 'sbxd_stop_bg "$p1" "$p2"; rm -rf "$wt"' EXIT     # 途中で失敗しても、裏の sbxd を止めてから消す
 mkdir "$wt/app" "$wt/lib" "$wt/plain"
 echo "$version" > "$wt/app/.ruby-version"
 echo "$other" > "$wt/lib/.ruby-version"
@@ -47,8 +50,11 @@ if "$sbxd" exec -w "$wt/app" -- sh -c "touch /opt/rbenv-src/versions/$version/x"
 
 echo "== 同時の bundle install（ロックで壊れない）"
 "$sbxd" exec -w "$wt/app" -- sh -c 'bundle install' &
+p1=$!
 "$sbxd" exec -w "$wt/app" -- sh -c 'bundle install' &
-wait
+p2=$!
+wait "$p1" "$p2"
+p1="" p2=""
 
 if [ -n "${RX1_WORKTREE:-}" ]; then
   echo "== rx_1 の bundle install"

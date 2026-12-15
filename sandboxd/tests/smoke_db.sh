@@ -13,7 +13,11 @@ sbxd="$root/bin/sbxd"
 gw="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
 
 tmp="$(mktemp -d)"
-cleanup() { [ -n "${fake_pid:-}" ] && kill "$fake_pid" 2>/dev/null || true; rm -rf "$tmp"; }
+cleanup() {
+  sbxd_stop_bg "${pid:-}"                    # 途中で失敗しても、裏の sbxd を止めてから消す
+  [ -n "${fake_pid:-}" ] && kill "$fake_pid" 2>/dev/null || true
+  rm -rf "$tmp"
+}
 trap cleanup EXIT
 mkdir -p "$tmp/wt/config/settings" "$tmp/conf" "$tmp/state" "$tmp/data" "$tmp/run"
 chmod 700 "$tmp/run"

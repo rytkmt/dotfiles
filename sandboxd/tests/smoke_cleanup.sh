@@ -2,12 +2,16 @@
 # 煙テスト: sbxd が強制終了（SIGKILL）されて残った、コンテナ、ネットワーク、秘密の一時ディレクトリを、sbxd clean と、
 # 次の起動時の自動の掃除で消す。動いているセッション（別の run ディレクトリのものも）は消さない。
 set -eu
+. "$(dirname "$0")/lib.sh"
+sbxd_baseline
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 sbxd="$root/bin/sbxd"
 
 tmp="$(mktemp -d)"
 cleanup_tmp() {
-  [ -n "${pid_b:-}" ] && kill "$pid_b" 2>/dev/null; wait 2>/dev/null
+  # 途中で失敗しても、裏の sbxd を止め、強制終了したセッションの残骸も消してから、一時ディレクトリを消す
+  for d in run_a run_b; do XDG_RUNTIME_DIR="$tmp/$d" "$sbxd" clean >/dev/null 2>&1 || true; done   # 強制終了した A の残骸（持ち主がいないものだけ）
+  sbxd_stop_bg "${pid_a:-}" "${pid_b:-}"
   rm -rf "$tmp"
 }
 trap cleanup_tmp EXIT
