@@ -5,7 +5,7 @@
 #   postgresql-client → libpq（keg-only のため、psql を使うには PATH に $(brew --prefix libpq)/bin が要る）
 #   fd-find → fd（コマンド名が fd のため、シンボリックリンクは不要）/ fzf は brew の最新版で、バージョン判定は不要
 # macOS 標準で足りるもの（入れない）: make、zsh、unzip、python3（Xcode のコマンドラインツールを含む）
-# Linux のみ（入れない）: bubblewrap、libxcb（apt の lib*-dev は、silicon のビルド用）
+# Linux のみ（入れない）: libxcb（apt の lib*-dev は、silicon のビルド用）
 - name: Install Homebrew packages
   community.general.homebrew:
     name:
