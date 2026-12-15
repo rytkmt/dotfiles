@@ -28,6 +28,19 @@ class HostAllowedTest(unittest.TestCase):
     def test_trailing_dot_is_ignored(self):
         self.assertTrue(egress_proxy.host_allowed("a.example.com.", ["*.example.com"]))
 
+class DecideTest(unittest.TestCase):
+    RULES = ["example.com", "203.0.113.5:3012"]
+
+    def test_unpinned_rule_allows_only_allow_ports(self):
+        self.assertEqual(egress_proxy.decide("enforce", "example.com", 443, self.RULES, (443,)), (True, "allow"))
+        self.assertEqual(egress_proxy.decide("enforce", "example.com", 3012, self.RULES, (443,)), (False, "deny"))
+
+    def test_pinned_rule_allows_only_that_port(self):
+        self.assertEqual(egress_proxy.decide("enforce", "203.0.113.5", 3012, self.RULES, (443,)), (True, "allow"))
+        self.assertEqual(egress_proxy.decide("enforce", "203.0.113.5", 443, self.RULES, (443,)), (False, "deny"))
+        self.assertEqual(egress_proxy.decide("enforce", "203.0.113.6", 3012, self.RULES, (443,)), (False, "deny"))
+
+
     def test_empty_rules_deny_everything(self):
         self.assertFalse(egress_proxy.host_allowed("example.com", []))
 

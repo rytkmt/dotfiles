@@ -13,6 +13,7 @@
 許可リストの書式（1行1項目。# 以降はコメント）:
     runtime.us-east-1.kiro.dev     # 完全一致
     *.example.com                  # 配下のホストのみ（example.com 自体は含まない）
+    203.0.113.5:3012               # host:port 形式は、そのポートだけ許可（ポートなしの行は --allow-ports のみ）
 
 ログは JSON Lines。キー: ts, decision(allow|deny|log|error), host, port, note
 
@@ -74,9 +75,17 @@ def decide(mode, host, port, rules, allow_ports):
     """(通すか, 記録する判定名) を返す。"""
     if mode == "log":
         return True, "log"
-    if port in allow_ports and host_allowed(host, rules):
+    suffix = f":{port}"
+    pinned = [r[:-len(suffix)] for r in rules if r.endswith(suffix)]     # host:port 形式は、そのポートだけ許可する
+    unpinned = [r for r in rules if not _has_port(r)]                    # ポートなしは、allow_ports（既定 443）だけ許可する
+    if host_allowed(host, pinned) or (port in allow_ports and host_allowed(host, unpinned)):
         return True, "allow"
     return False, "deny"
+
+
+def _has_port(rule):
+    _, sep, tail = rule.rpartition(":")
+    return bool(sep) and tail.isdigit()
 
 
 class Recorder:
