@@ -28,7 +28,11 @@ class HostAllowedTest(unittest.TestCase):
     def test_trailing_dot_is_ignored(self):
         self.assertTrue(egress_proxy.host_allowed("a.example.com.", ["*.example.com"]))
 
-class DecideTest(unittest.TestCase):
+    def test_empty_rules_deny_everything(self):
+        self.assertFalse(egress_proxy.host_allowed("example.com", []))
+
+
+class PinnedDecideTest(unittest.TestCase):
     RULES = ["example.com", "203.0.113.5:3012"]
 
     def test_unpinned_rule_allows_only_allow_ports(self):
@@ -40,9 +44,10 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(egress_proxy.decide("enforce", "203.0.113.5", 443, self.RULES, (443,)), (False, "deny"))
         self.assertEqual(egress_proxy.decide("enforce", "203.0.113.6", 3012, self.RULES, (443,)), (False, "deny"))
 
-
-    def test_empty_rules_deny_everything(self):
-        self.assertFalse(egress_proxy.host_allowed("example.com", []))
+    def test_http_requires_pinned_rule(self):
+        self.assertEqual(egress_proxy.decide_http("enforce", "203.0.113.5", 3012, self.RULES), (True, "allow"))
+        self.assertEqual(egress_proxy.decide_http("enforce", "example.com", 80, self.RULES), (False, "deny"))
+        self.assertEqual(egress_proxy.decide_http("log", "x.test", 80, []), (True, "log"))
 
 
 class LoadAllowTest(unittest.TestCase):
@@ -172,11 +177,62 @@ class ProxyIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["decision"] for r in self._records()], ["log"])
 
     async def test_non_connect_request_is_rejected(self):
-        port = _port_of(await self._start_proxy("log"))
+        port = _port_of(await self._start_proxy("enforce"))
         status, _, writer = await self._request(port, b"GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n")
         writer.close()
         self.assertTrue(status.startswith(b"HTTP/1.1 403"))
-        self.assertEqual(self._records()[0]["note"], "non-CONNECT")
+        self.assertEqual(self._records()[0]["host"], "example.com")
+
+    async def _http_get(self, proxy_port):
+        raw = (f"GET http://127.0.0.1:{self.http_port}/a/b?x=1 HTTP/1.1\r\nHost: 127.0.0.1:{self.http_port}\r\n"
+               "Proxy-Connection: keep-alive\r\nConnection: keep-alive\r\nX-Test: 1\r\n\r\n").encode()
+        reader, writer = await asyncio.open_connection("127.0.0.1", proxy_port)
+        writer.write(raw)
+        await writer.drain()
+        data = await asyncio.wait_for(reader.read(), 5)
+        writer.close()
+        return data
+
+    async def _start_http_origin(self):
+        async def handle(reader, writer):
+            head = b""
+            while not head.endswith(b"\r\n\r\n"):
+                head += await reader.readline()
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(head) + head)
+            await writer.drain()
+            writer.close()
+        server = await asyncio.start_server(handle, "127.0.0.1", 0)
+        self.servers.append(server)
+        self.http_port = _port_of(server)
+
+    async def test_http_forwarded_to_pinned_host_port(self):
+        await self._start_http_origin()
+        with open(self.allow, "w", encoding="utf-8") as f:
+            f.write(f"127.0.0.1:{self.http_port}\n")
+        data = await self._http_get(_port_of(await self._start_proxy("enforce")))
+        self.assertTrue(data.startswith(b"HTTP/1.1 200"))
+        body = data.split(b"\r\n\r\n", 1)[1]
+        self.assertTrue(body.startswith(b"GET /a/b?x=1 HTTP/1.1\r\n"))
+        self.assertIn(b"X-Test: 1\r\n", body)
+        self.assertIn(b"Connection: close\r\n", body)
+        self.assertNotIn(b"Proxy-Connection", body)
+        self.assertNotIn(b"keep-alive", body)
+        self.assertEqual(self._records()[0]["decision"], "allow")
+
+    async def test_http_denied_for_unpinned_host(self):
+        await self._start_http_origin()
+        with open(self.allow, "w", encoding="utf-8") as f:
+            f.write("127.0.0.1\n")
+        data = await self._http_get(_port_of(await self._start_proxy("enforce")))
+        self.assertTrue(data.startswith(b"HTTP/1.1 403"))
+        self.assertEqual(self._records()[0]["decision"], "deny")
+
+    async def test_http_denied_for_other_port(self):
+        await self._start_http_origin()
+        with open(self.allow, "w", encoding="utf-8") as f:
+            f.write(f"127.0.0.1:{self.http_port + 1}\n")
+        data = await self._http_get(_port_of(await self._start_proxy("enforce")))
+        self.assertTrue(data.startswith(b"HTTP/1.1 403"))
 
     async def test_connection_closed_without_request_is_not_logged(self):
         port = _port_of(await self._start_proxy("enforce"))

@@ -4,7 +4,7 @@
 サンドボックス（内部ネットワークだけにつながる）から外へ出る通信は、このプロキシのコンテナだけを通す。
 （sbx の sandbox/egress_proxy.py の複製。sbxd は sbx のコードに依存しない。）
 
-- CONNECT だけを扱う。平文 HTTP などは 403 で拒否する。
+- CONNECT（HTTPS）を扱う。平文 HTTP は、許可リストに host:port 形式で書いた宛先だけ、絶対形式のリクエストを転送する（1リクエスト1接続）。それ以外は 403 で拒否する。
 - --mode log     : すべて通し、通信先を記録する（許可リストの洗い出し用）。
 - --mode enforce : 許可リストにないホスト、または許可ポート以外は 403 で拒否し、記録する。
 - 許可リストはリクエストのたびに読み直す（編集がすぐ効く）。
@@ -27,6 +27,7 @@ import json
 import os
 import sys
 import time
+from urllib.parse import urlsplit
 
 DEFAULT_PORTS = (443,)
 MAX_HEADER_LINES = 100
@@ -83,6 +84,42 @@ def decide(mode, host, port, rules, allow_ports):
     return False, "deny"
 
 
+def decide_http(mode, host, port, rules):
+    """平文 HTTP の転送を通すか。host:port 形式で明示した宛先だけ許可する（ポートなしの行や allow_ports では通さない）。"""
+    if mode == "log":
+        return True, "log"
+    suffix = f":{port}"
+    if host_allowed(host, [r[:-len(suffix)] for r in rules if r.endswith(suffix)]):
+        return True, "allow"
+    return False, "deny"
+
+
+def parse_http_proxy_request(line):
+    """'GET http://host:port/path HTTP/1.1' を (method, host, port, origin_form, version) にする。絶対形式の http:// 以外は None。"""
+    parts = line.decode("latin-1").split()
+    if len(parts) != 3:
+        return None
+    method, url, version = parts
+    u = urlsplit(url)
+    if u.scheme != "http" or not u.hostname:
+        return None
+    try:
+        port = u.port or 80
+    except ValueError:
+        return None
+    path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+    return method, u.hostname, port, path, version
+
+
+_HOP_HEADERS = (b"proxy-connection", b"proxy-authorization", b"connection", b"keep-alive")
+
+
+def rewrite_headers(headers):
+    """プロキシ向けのヘッダを落とし、1リクエスト1接続にする（Connection: close）。"""
+    kept = [h for h in headers if h.split(b":", 1)[0].strip().lower() not in _HOP_HEADERS]
+    return kept + [b"Connection: close\r\n"]
+
+
 def _has_port(rule):
     _, sep, tail = rule.rpartition(":")
     return bool(sep) and tail.isdigit()
@@ -118,20 +155,46 @@ async def _reply(writer, status):
     await writer.drain()
 
 
+async def _forward_http(request_line, headers, creader, cwriter, mode, allow_path, recorder):
+    """平文 HTTP（絶対形式のリクエスト）を、host:port で許可した宛先にだけ転送する。"""
+    req = parse_http_proxy_request(request_line)
+    if req is None:
+        recorder.write("deny", "?", 0, "non-CONNECT")
+        await _reply(cwriter, b"HTTP/1.1 403 Forbidden")
+        return
+    method, host, port, path, version = req
+    ok, decision = decide_http(mode, host, port, load_allow(allow_path))
+    if not ok:
+        recorder.write(decision, host, port, "http")
+        await _reply(cwriter, b"HTTP/1.1 403 Forbidden")
+        return
+    try:
+        rreader, rwriter = await asyncio.wait_for(asyncio.open_connection(host, port), IO_TIMEOUT)
+    except Exception as e:
+        recorder.write("error", host, port, repr(e))
+        await _reply(cwriter, b"HTTP/1.1 502 Bad Gateway")
+        return
+    recorder.write(decision, host, port, f"http {method}")
+    rwriter.write(f"{method} {path} {version}\r\n".encode("latin-1") + b"".join(rewrite_headers(headers)) + b"\r\n")
+    await rwriter.drain()
+    await asyncio.gather(_pipe(creader, rwriter), _pipe(rreader, cwriter))
+
+
 def build_handler(mode, allow_path, recorder, allow_ports=DEFAULT_PORTS):
     async def handle(creader, cwriter):
         try:
             request_line = await asyncio.wait_for(creader.readline(), IO_TIMEOUT)
             if not request_line:  # 何も送らずに閉じた接続（起動待ちの疎通確認など）は記録しない
                 return
-            for _ in range(MAX_HEADER_LINES):  # ヘッダを読み捨てる
+            headers = []
+            for _ in range(MAX_HEADER_LINES):  # ヘッダを読む（CONNECT では捨てる）
                 header = await asyncio.wait_for(creader.readline(), IO_TIMEOUT)
                 if header in (b"\r\n", b"\n", b""):
                     break
+                headers.append(header)
             target = parse_connect(request_line)
             if target is None:
-                recorder.write("deny", "?", 0, "non-CONNECT")
-                await _reply(cwriter, b"HTTP/1.1 403 Forbidden")
+                await _forward_http(request_line, headers, creader, cwriter, mode, allow_path, recorder)
                 return
             host, port = target
             ok, decision = decide(mode, host, port, load_allow(allow_path), allow_ports)
