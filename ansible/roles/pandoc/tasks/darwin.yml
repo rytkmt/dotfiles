@@ -1,0 +1,3 @@
+# macOS: HackGen は Homebrew の cask（font-hackgen）で入れる。common ロールの tasks/darwin.yml を参照。
+# pandoc の PDF（pandoc/modern.css）と、silicon（lua/plugins.lua の font = "HackGen"）が使う。ここでは何もしない。
+[]

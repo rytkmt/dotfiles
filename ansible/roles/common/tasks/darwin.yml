@@ -29,12 +29,15 @@
     state: present
     path: /opt/homebrew/bin:/usr/local/bin
 
-# pandoc の PDF（pandoc/modern.css）が使うフォント
+# pandoc の PDF（pandoc/modern.css）が使うフォントと、HackGen（pandoc の PDF と silicon が使う。
+# HackGen は、Debian では pandoc ロールが入れる）。font-hackgen-nerd は、ターミナルと nvim のアイコン用（HackGen Console NF など）
 - name: Install Homebrew casks (fonts)
   community.general.homebrew_cask:
     name:
       - font-noto-sans-cjk-jp
       - font-noto-sans-mono-cjk-jp
       - font-noto-color-emoji
+      - font-hackgen
+      - font-hackgen-nerd
     state: present
     path: /opt/homebrew/bin:/usr/local/bin
