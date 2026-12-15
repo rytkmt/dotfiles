@@ -1,0 +1,47 @@
+# sbxd の DB 中継は、ホストの docker0 のゲートウェイ（172.17.0.1）へつなぐ。PostgreSQL と Redis は、
+# 起動時に、そのアドレスへ bind する（listen_addresses / bind の設定）。docker0 より先に起動すると、
+# bind に失敗して localhost だけで起動を続け、サンドボックスの中から DB へつながらない。
+# そのため、docker.service の後に起動するよう、systemd の drop-in で順序を指定する。
+# サービスの再起動はしない（反映は、次の起動か、手動の restart）。
+- name: Check systemd units
+  ansible.builtin.stat:
+    path: "/usr/lib/systemd/system/{{ item }}"
+  register: sandbox_db_units
+  loop:
+    - docker.service
+    - postgresql@.service
+    - redis-server.service
+
+- name: Collect units to order after docker
+  ansible.builtin.set_fact:
+    sandbox_db_docker_present: "{{ sandbox_db_units.results[0].stat.exists }}"
+    sandbox_db_order_units: >-
+      {{ sandbox_db_units.results[1:] | selectattr('stat.exists') | map(attribute='item') | list }}
+
+- name: Install ordering drop-ins (start after docker)
+  become: true
+  when: sandbox_db_docker_present
+  block:
+    - name: Create drop-in directories
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ item }}.d"
+        state: directory
+        mode: '0755'
+      loop: "{{ sandbox_db_order_units }}"
+
+    - name: Write drop-ins
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item }}.d/sbxd.conf"
+        content: |
+          # sbxd の DB 中継が使う docker0 のアドレス（172.17.0.1）へ bind するため、docker の後に起動する。
+          [Unit]
+          After=docker.service
+          Wants=docker.service
+        mode: '0644'
+      loop: "{{ sandbox_db_order_units }}"
+      register: sandbox_db_dropins
+
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: sandbox_db_dropins is changed

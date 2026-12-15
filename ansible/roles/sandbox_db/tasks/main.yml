@@ -11,6 +11,10 @@
     that: sandbox_db_user is match('^[a-z_][a-z0-9_]*$')
     fail_msg: "sandbox_db_user は小文字・数字・アンダースコアだけにしてください: {{ sandbox_db_user }}"
 
+- name: Order PostgreSQL and Redis after docker (sbxd relay needs 172.17.0.1)
+  ansible.builtin.include_tasks: systemd_order.yml
+  when: ansible_system == 'Linux'
+
 - name: Check PostgreSQL is reachable as the postgres OS user
   become: true
   ansible.builtin.command: runuser -u postgres -- psql -X -tAc "select 1"
