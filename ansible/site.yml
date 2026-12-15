@@ -6,7 +6,9 @@
     - dotfiles
     - dotfiles_private
     - notes
-    - sandbox_db
+    # sbx のテスト用の PostgreSQL のロール。sbx は bwrap（Linux 専用）なので、Linux のみ
+    - role: sandbox_db
+      when: ansible_system == 'Linux'
     - mise
     - pixi
     - herdr

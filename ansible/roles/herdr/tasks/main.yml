@@ -4,7 +4,9 @@
   args:
     creates: "{{ ansible_env.HOME }}/.local/bin/herdr"
 
+# WSL のときだけ、Windows への通知のプラグインをリンクする（WSL_DISTRO_NAME は WSL が設定する）
 - name: Link herdr wsl-notify plugin
+  when: ansible_env.WSL_DISTRO_NAME is defined
   ansible.builtin.command:
     cmd: "{{ ansible_env.HOME }}/.local/bin/herdr plugin link {{ ansible_env.DOT_FILES }}/herdr/plugins/wsl-notify"
   register: plugin_link
