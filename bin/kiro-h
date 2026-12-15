@@ -5,7 +5,7 @@
 # - `.history`（自分が入力したプロンプト）を検索源にする（chat.historyMode=session 前提）
 # - `.json` からメタ（title / cwd / updated_at / session_id）を取得して一覧化
 # - fzf で選択し、該当 cwd に移動して `kiro-cli chat --resume-id <id>` を実行
-# - sbx（サンドボックス）のセッション（~/.local/share/sbx/kiro/sessions/cli）も [sbx] の印を付けて並べる。
+# - sbxd（サンドボックス）のセッション（~/.local/share/sbxd/kiro/sessions/cli）も [sbxd] の印を付けて並べる。
 #   選ぶと、ホストのセッションの置き場にコピーしてから、ホストの Kiro で再開する（サンドボックス側の元は残る）。
 #   コピーするとき、セッション中に「常に許可」した記録（session_state.permissions）は空にする
 #   （サンドボックスの中で許可したものを、境界のないホストに持ち込まないため）。コピー済みなら、ホストのものとして扱う。
@@ -20,7 +20,7 @@
 set -euo pipefail
 
 SESSIONS_DIR="$HOME/.kiro/sessions/cli"
-SBX_SESSIONS_DIR="$HOME/.local/share/sbx/kiro/sessions/cli"
+SBXD_SESSIONS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/sbxd/kiro/sessions/cli"
 
 # --- 依存チェック ---
 for cmd in fzf jq; do
@@ -50,10 +50,10 @@ reverse_lines() { awk '{a[NR]=$0} END{for(i=NR;i>=1;i--)print a[i]}' "$@"; }
 
 # --- fzf に流す一覧を生成 ---
 # 出力フォーマット（TAB区切り）: 表示行 \t セッションのパス（拡張子なし）
-#   表示行: <更新日> <ディレクトリ名>  <title>（sbx のセッションは、ディレクトリ名の前に [sbx]）
+#   表示行: <更新日> <ディレクトリ名>  <title>（sbxd のセッションは、ディレクトリ名の前に [sbxd]）
 build_list() {
   local h base json id mark
-  for h in "$SESSIONS_DIR"/*.history "$SBX_SESSIONS_DIR"/*.history; do
+  for h in "$SESSIONS_DIR"/*.history "$SBXD_SESSIONS_DIR"/*.history; do
     [ -e "$h" ] || continue
     base="${h%.history}"
     json="$base.json"
@@ -61,9 +61,9 @@ build_list() {
 
     id="$(basename "$base")"
     mark=""
-    if [ "$(dirname "$h")" = "$SBX_SESSIONS_DIR" ]; then
+    if [ "$(dirname "$h")" = "$SBXD_SESSIONS_DIR" ]; then
       [ -f "$SESSIONS_DIR/$id.json" ] && continue   # コピー済み（ホストのものとして出す）
-      mark="[sbx] "
+      mark="[sbxd] "
     fi
 
     # メタを1回の jq で取り出す（updated_at / cwd / title）
@@ -128,8 +128,8 @@ selected="$(
 base="${selected##*$'\t'}"
 session_id="$(basename "$base")"
 
-# sbx のセッションは、ホストの置き場にコピーする（常に許可した記録は空にする。拒否の記録は残す）
-if [ "$(dirname "$base")" = "$SBX_SESSIONS_DIR" ]; then
+# sbxd のセッションは、ホストの置き場にコピーする（常に許可した記録は空にする。拒否の記録は残す）
+if [ "$(dirname "$base")" = "$SBXD_SESSIONS_DIR" ]; then
   mkdir -p "$SESSIONS_DIR"
   tmp="$(mktemp "$SESSIONS_DIR/.kiro-h.XXXXXX")"
   if ! jq '.session_state.permissions |= (if type == "object" then
@@ -137,20 +137,16 @@ if [ "$(dirname "$base")" = "$SBX_SESSIONS_DIR" ]; then
         | if (.filesystem | type) == "object" then .filesystem.allowed_read_paths = [] | .filesystem.allowed_write_paths = [] else . end
       else . end)' "$base.json" >"$tmp"; then
     rm -f "$tmp"
-    echo "kiro-h: sbx のセッションを読めません: $base.json" >&2
+    echo "kiro-h: sbxd のセッションを読めません: $base.json" >&2
     exit 1
   fi
   cp -p "$base.jsonl" "$SESSIONS_DIR/$session_id.jsonl"
   cp -p "$base.history" "$SESSIONS_DIR/$session_id.history"
   mv "$tmp" "$SESSIONS_DIR/$session_id.json"
-  echo "sbx のセッションを、ホストにコピーしました（セッション中に許可した記録は空にしました）。"
-  for d in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/sbx/sbx-*; do
-    pid="$(cat "$d/pid" 2>/dev/null)" || continue
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-      echo "kiro-h: 注意: 動いている sbx があります。その中で同じセッションを開いていると、2か所で別々に進みます。" >&2
-      break
-    fi
-  done
+  echo "sbxd のセッションを、ホストにコピーしました（セッション中に許可した記録は空にしました）。"
+  if command -v docker >/dev/null 2>&1 && [ -n "$(docker ps -q --filter name=sbxd-box- 2>/dev/null)" ]; then
+    echo "kiro-h: 注意: 動いている sbxd があります。その中で同じセッションを開いていると、2か所で別々に進みます。" >&2
+  fi
 fi
 cwd="$(jq -r '.cwd' "$SESSIONS_DIR/$session_id.json" 2>/dev/null)"
 

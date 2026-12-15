@@ -130,7 +130,7 @@ ansibleが自動化する内容（`site.yml` のロールごと）：
 - **[ansible] common** - OS のパッケージ。Debian は apt、macOS は Homebrew（cask のフォントを含む）。Debian は fzf を公式のバイナリで最低バージョン以上にする
 - **[ansible] betterleaks / marksman** - OS とアーキテクチャに合うリリースのバイナリを `~/.local/bin` に取得（betterleaks は sha256 で検証）
 - **[ansible] dotfiles / dotfiles_private / notes** - シンボリックリンクと、リポジトリの clone（private は SSH 鍵が要る。clone に失敗しても他のロールは止まらない）
-- **[ansible] sandbox_db** - sbx のテスト用の PostgreSQL ロール（**Linux のみ**）
+- **[ansible] sandbox_db** - sbxd のテスト用の PostgreSQL ロール（**Linux のみ**）
 - **[ansible] mise** - mise 本体と `mise/config.toml`（グローバルの言語のバージョン: go / deno / node / python と、npm のグローバルパッケージ）
 - **[ansible] pixi** - pixi 本体と `pixi-global.toml`（lua / luarocks / markitdown）、neovim 用の Python の仮想環境、`mmv`、luarocks のパッケージ
 - **[ansible] herdr** - herdr 本体。WSL のときだけ、`wsl-notify` のプラグインをリンク

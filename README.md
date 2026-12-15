@@ -20,7 +20,7 @@
 | グローバルの言語のバージョン（go / deno / node / python） | **mise**（`mise/config.toml`）。CLI は mise に入れない（`npm:` のパッケージは node に紐づくため、現状は mise に置いている） |
 | lua / luarocks / markitdown | pixi（`pixi/pixi-global.toml`）。プロジェクト側の Ruby は rbenv |
 
-CLI を mise に入れない理由: サンドボックス `sbx` の中に見えるホームのツール置き場は、`~/.local/bin`、`~/.pixi`、`~/.rbenv` だけ（`bin/sbx` の `HOME_TOOL_DIRS`）。サンドボックスの中で使うコマンドは、`bin/sbx` の `ALWAYS_EXPOSED_BINS`（`sbxd` は `sandboxd/cli.py`）で明示的に公開する。
+CLI を mise に入れない理由: サンドボックス `sbxd` の中では、ホームのツール置き場（mise の置き場を含む）は見えない。使う道具はイメージ（`sandboxd/docker/Dockerfile`）に入れ、ホストのコマンドを使うときは、設定の `[expose] bins` で、ファイル単位で明示的に見せる。ファイル単位で見せられる `~/.local/bin` などに置くほうが扱いやすい。
 
 ### OS の違いの吸収
 
@@ -34,8 +34,8 @@ CLI を mise に入れない理由: サンドボックス `sbx` の中に見え�
 ### 採用しなかったもの
 
 - `mise bootstrap`: URL からのファイル取得（フォントなど）、`sandbox_db`（PostgreSQL のロール作成）、kiro-cli の導入、リポジトリごとの git 設定が、宣言では表現できない。
-- chezmoi: 配置の層だけで、パッケージや個別の処理は別に要る。リポジトリの再編が必要で、その場で編集する運用や、リポジトリのパスを参照する `sbx` と合わない。
-- Nix（home-manager）: `/nix/store` が `sbx` の中から見えない。kiro-cli や `sandbox_db` は命令的な処理が残る。Homebrew も Mac では残る。
+- chezmoi: 配置の層だけで、パッケージや個別の処理は別に要る。リポジトリの再編が必要で、その場で編集する運用や、リポジトリのパスを参照する `sbxd` と合わない。
+- Nix（home-manager）: `/nix/store` が `sbxd` の中から見えない。kiro-cli や `sandbox_db` は命令的な処理が残る。Homebrew も Mac では残る。
 
 セットアップの手順は `how_to_setting.md`。
 
