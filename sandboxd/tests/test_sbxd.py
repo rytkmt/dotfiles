@@ -196,6 +196,54 @@ class NestedMountPointTest(unittest.TestCase):
             self.assertEqual(prepare_nested_mount_points(args), [])        # 2回目は何もしない
 
 
+class ExposeTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.home = Path(os.path.realpath(d.name))
+        (self.home / "bin").mkdir()
+        for n in ("pspe", "real-tool"):
+            (self.home / "bin" / n).write_text("#!/bin/sh\n")
+            (self.home / "bin" / n).chmod(0o755)
+        os.symlink(self.home / "bin/real-tool", self.home / "bin/linked")
+        self.warnings = []
+
+    def args(self, bins, path=None):
+        from unittest import mock
+        from sandboxd import cli
+        with mock.patch.dict(os.environ, {"PATH": str(path or self.home / "bin")}):
+            return pairs(cli.expose_args(bins, self.home, self.warnings.append), "-v")
+
+    def test_paths_names_links_and_missing(self):
+        v = self.args(["~/bin/pspe", "real-tool", f"{self.home}/bin/linked", "~/bin/none", "no-such-cmd"])
+        self.assertEqual(v, [f"{self.home}/bin/pspe:/opt/sbxd/bin/pspe:ro",
+                             f"{self.home}/bin/real-tool:/opt/sbxd/bin/real-tool:ro",
+                             f"{self.home}/bin/real-tool:/opt/sbxd/bin/linked:ro"])
+        self.assertEqual(len(self.warnings), 2)
+
+    def test_same_name_uses_the_first(self):
+        v = self.args(["~/bin/pspe", "pspe"])
+        self.assertEqual(v, [f"{self.home}/bin/pspe:/opt/sbxd/bin/pspe:ro"])
+
+    def test_files_inside_denied_places_are_refused(self):
+        sock = self.home / "docker.sock"                 # 名前が docker.sock のものは、ソケットとして拒否する
+        sock.write_text("")
+        with self.assertRaises(SbxdError):
+            self.args([str(sock)])
+
+    def test_config_and_profile(self):
+        from sandboxd import profiles
+        c = parse_config({"expose": {"bins": ["~/bin/pspe", "slotlock"]}})
+        self.assertEqual(c.expose_bins, ["~/bin/pspe", "slotlock"])
+        for bad in ({"expose": {"bins": ["rel/path"]}}, {"expose": {"bins": "x"}}, {"expose": {"x": []}}):
+            with self.subTest(bad=bad), self.assertRaises(SbxdError):
+                parse_config(bad)
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "app.toml").write_text('[expose]\nbins = ["slotlock", "~/bin/app-tool"]\n')
+            merged, _, _ = profiles.apply_profiles(c, profiles.resolve_profiles(["/w/app__x"], None, d))
+        self.assertEqual(merged.expose_bins, ["~/bin/pspe", "slotlock", "~/bin/app-tool"])
+
+
 class PathEnvTest(unittest.TestCase):
     def test_order(self):
         from sandboxd.dockerargs import path_env
@@ -217,8 +265,7 @@ class CliTest(unittest.TestCase):
             self.assertEqual(len(r.stdout.strip().splitlines()), 4)     # network create / proxy run / network connect / 本体
             self.assertIn("--cap-drop ALL", r.stdout)
             self.assertIn("docker network create --internal", r.stdout)
-            # DB を使わなくても、clipcopy をコンテナの PATH に出す（~/.zshrc の pwdcp のため。中の lemonade の shim に頼む）
-            self.assertIn("/bin/clipcopy:/opt/sbxd/bin/clipcopy:ro", r.stdout)
+            self.assertNotIn("/opt/sbxd/bin/clipcopy", r.stdout)         # 設定に書かなければ、ホストのコマンドは見せない
             self.assertRegex(r.stdout, r"PATH=/opt/sbxd/shims:(?:[^ ]*:)?/opt/sbxd/bin:")
 
     def test_docker_socket_refused(self):

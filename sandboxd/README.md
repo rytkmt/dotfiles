@@ -120,6 +120,10 @@ path = "/usr/bin/zsh"                    # tmux で開くシェル（既定は /
 [lemonade]
 path = "~/.local/bin/lemonade"           # ホストの lemonade（copy と paste だけを中継する）。実行できないとき（macOS など）は、ホストの pbcopy / pbpaste などを使う（bin/clipcopy、bin/clippaste）。macOS では `[lemonade]` だけ書けばよい
 
+[expose]
+bins = ["~/bin/pspe", "slotlock"]        # コンテナの PATH（/opt/sbxd/bin）に、読み取り専用で見せるホストのコマンド
+                                         # （/ か ~/ はそのファイル、名前だけなら PATH から探す。見つからないものは、警告して見せない）
+
 [ruby]
 default = "3.3.10"                       # .ruby-version がない worktree で使う版（省略時は、ホストの ~/.rbenv/version）
 
@@ -131,7 +135,7 @@ name = "kiro"                            # コンテナの中で動かすエー�
 # host_data = "~/Library/Application Support/kiro-cli"   # ホストの kiro-cli のデータ（Mac の場合）
 ```
 
-プロファイル（`[mounts] ro`、`rw`、`[links] exclude`、`[env]`、`[gitlab]`、`[db]` が書ける）:
+プロファイル（`[mounts] ro`、`rw`、`[links] exclude`、`[env]`、`[expose]`、`[gitlab]`、`[db]` が書ける）:
 
 ```toml
 [mounts]
@@ -146,7 +150,7 @@ database_prefix = "test_app"             # スロットの DB 名は、これに
 # host = "host.docker.internal", pg_port = 5432, redis_port = 6379, slot_min = 91, slot_max = 99（省略時の値）
 ```
 
-`ro`、`rw`、`links`、`env` は和にします。`[gitlab]` と、`[db]` の `settings_files` 以外は、食い違うとエラーです。
+`ro`、`rw`、`links`、`env`、`expose` は和にします。`[gitlab]` と、`[db]` の `settings_files` 以外は、食い違うとエラーです。
 `[db]` の `settings_files` は、そのプロファイルの worktree にだけ適用します。`--profile NAME` で、1つのプロファイルをすべての worktree に使えます。
 見せてはいけないもの（`~/.ssh`、`~/.aws`、`~/.kiro`、`~/git/dotfiles-private` など）を `ro` や `rw` に書くとエラーです。
 ただし `~/.kiro/outputs` と `~/git/dotfiles-private/kiro/references` は、例外として見せられます。
@@ -198,6 +202,12 @@ tmux のソケットは、コンテナの中の `/tmp/sbxd-tmux.sock` です。
 | PostgreSQL | `listen_addresses = 'localhost,172.17.0.1'`（`conf.d/` に置く）。`pg_hba.conf` に `host all <専用ロール> 172.17.0.0/16 scram-sha-256` |
 | Redis | 7 以降で `bind 127.0.0.1 -::1 -172.17.0.1`（`-` は、そのアドレスがなくてもエラーにしない。6 では使えない）と `protected-mode no`（パスワードがないとき、7 はループバック以外を拒否するため） |
 
+PostgreSQL と Redis が docker0 より先に起動すると、`172.17.0.1` への bind に失敗し、localhost だけで待ち受けます（サンドボックスから DB へつながらなくなる）。これを避けるため、ansible の `sandbox_db` ロールが、`docker.service` の後に起動する systemd の drop-in（`/etc/systemd/system/{postgresql@.service,redis-server.service}.d/sbxd.conf`）を入れます。既に先に起動してしまった場合は、`sudo systemctl restart postgresql@14-main redis-server` で直ります。
+
+どちらも、Docker（docker0）より先に起動すると、`172.17.0.1` で待ち受けません（Redis は、`-` があるので、何も言わずに飛ばします）。
+OS の起動の順番を、systemd の drop-in で、Docker のあとにしてください（`/etc/systemd/system/postgresql@.service.d/` と `redis-server.service.d/` に、
+`[Unit]` の `After=docker.service` と `Wants=docker.service`。そのあと `systemctl daemon-reload`）。
+
 コンテナ（サンドボックス）自体は内部ネットワークにしかつながっていないので、`172.17.0.1` には直接届きません。届くのは中継のコンテナだけです。
 ただし、Redis は認証がないので、デフォルトの bridge 上の、ほかのコンテナからも届きます。
 
@@ -234,7 +244,7 @@ tmux のソケットは、コンテナの中の `/tmp/sbxd-tmux.sock` です。
 | しばらく使うと、Kiro が `dispatch failure` になる | アクセストークンの更新の拒否。許可リストに `oidc.us-east-1.amazonaws.com` を足す（追記なら、動いているセッションにも効く） |
 | 何が見えているか分からない | `sbxd -v --dry-run -w WORKTREE`。プロファイル、書き込み可の worktree、除外したリンク、DB、GitLab と、docker の引数が出る |
 | Ruby の版がないと言われる（起動時の警告、または中の `rbenv: version ... is not installed`） | `sbxd prepare <版>`。`.ruby-version` がない worktree の既定は、`rbenv version` で確かめる（`~/.rbenv/version` か `[ruby] default`） |
-| `pspe` が DB に接続できない | ホスト側の PostgreSQL と Redis の待ち受け（上の表）。`~/.config/sbxd/db.toml`。プロファイルの `[db] settings_files` のファイルが、worktree にあるか |
+| `pspe` が DB に接続できない（`server closed the connection unexpectedly` など） | ホスト側の PostgreSQL と Redis の待ち受け（`ss -ltn` に `172.17.0.1` があるか。OS の起動の順番は、上の drop-in）。`~/.config/sbxd/db.toml`。プロファイルの `[db] settings_files` のファイルが、worktree にあるか |
 | `pspe` が DB がないと言う | 初回の `pspe` が途中で失敗すると、スロットの割り当てだけが残る。`PSPE_REBUILD=1 pspe ...` |
 | 日本語を含むファイルで Ruby が失敗する | コンテナは `LANG=C.UTF-8`。`sbxd exec ... -- locale` で確かめる |
 | 強制終了したあと、コンテナなどが残った | `sbxd clean --dry-run` で確かめて、`sbxd clean`（次の起動時にも、自動で消える） |

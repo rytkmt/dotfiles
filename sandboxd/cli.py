@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .build import ensure_image, image_tag
 from .config import SbxdError, load_config
-from .dockerargs import build_run_args, expand, path_env, prepare_nested_mount_points
+from .dockerargs import build_run_args, check_bind, expand, path_env, prepare_nested_mount_points
 from . import agents, cleanup, credentials, database, herdr, lemonade, links, network, pick, profiles
 from . import session as tmux_session
 from . import ruby
@@ -92,30 +92,27 @@ def run_build(args):
     return 0
 
 
-REPO_BIN = Path(__file__).resolve().parents[1] / "bin"
 EXPOSED_DIR = "/opt/sbxd/bin"
-EXPOSED_REPO_BINS = ("pspe",)
-EXPOSED_HOST_BINS = ("slotlock", "slotlock-herdr")     # pspe が使う（ホストの実行ファイルを、読み取り専用で見せる）
-ALWAYS_EXPOSED_REPO_BINS = ("clipcopy",)               # DB を使わなくても、コンテナの PATH に出す（~/.zshrc の pwdcp などが使う。中の lemonade の shim に頼む）
 
 
-def always_exposed_args():
-    """どのセッションでも、コンテナの PATH に出すコマンド（clipcopy）。"""
-    args = []
-    for name in ALWAYS_EXPOSED_REPO_BINS:
-        args += ["-v", f"{REPO_BIN / name}:{EXPOSED_DIR}/{name}:ro"]
-    return args
+def expose_args(bins, home, warn=lambda msg: None):
+    """設定の [expose] bins を、コンテナの PATH（/opt/sbxd/bin）に、読み取り専用で見せる引数。
 
-
-def exposed_bin_args():
-    """DB を使うときに、コンテナの PATH に出すコマンド（pspe と、それが使う slotlock）。"""
-    args = []
-    for name in EXPOSED_REPO_BINS:
-        args += ["-v", f"{REPO_BIN / name}:{EXPOSED_DIR}/{name}:ro"]
-    for name in EXPOSED_HOST_BINS:
-        found = shutil.which(name)
-        if found:
-            args += ["-v", f"{os.path.realpath(found)}:{EXPOSED_DIR}/{name}:ro"]
+    / か ~/ で始まるものはそのファイルを、名前だけのものはホストの PATH から探す。リンクは、実体を見せる。
+    見つからないものは、警告して見せない。同じ名前のものは、先に書いたものを使う。
+    """
+    args, seen = [], set()
+    for entry in bins:
+        found = expand(entry, home) if entry.startswith(("/", "~/")) else shutil.which(entry)
+        if not found or not os.path.isfile(found):
+            warn(f"[expose] bins の {entry} が見つかりません（コンテナに見せません）")
+            continue
+        name = Path(found).name
+        if name in seen:
+            continue
+        seen.add(name)
+        check_bind(os.path.realpath(found))
+        args += ["-v", f"{os.path.realpath(found)}:{EXPOSED_DIR}/{name}:ro"]
     return args
 
 
@@ -212,7 +209,7 @@ def run(args, environ=None, home=None):
         warn(message)
     extra += ruby.ruby_run_args(cache, config.bundle_cache, run_dir, ruby_default, uid, gid)
     path_dirs = [ruby.RBENV_SHIMS, ruby.RBENV_BIN]           # 版の選択は、コンテナの中の rbenv に任せる
-    extra += always_exposed_args()
+    extra += expose_args(config.expose_bins, home, warn)
     path_dirs.append(EXPOSED_DIR)
     db_relay = db_user = db_password = targets = None
     if config.db and worktrees:
@@ -232,7 +229,7 @@ def run(args, environ=None, home=None):
                     targets.append(t)
         slots = database.slot_dir(environ, home)
         extra += database.sandbox_args(session, config.db, worktrees[0], slots)
-        extra += database.override_mount_args(run_dir, targets) + exposed_bin_args()
+        extra += database.override_mount_args(run_dir, targets)
         db_relay = database.relay_run_args(net.network, session, image, config.db, db_user, uid, gid)
     mounted = [*worktrees, *(os.path.realpath(expand(p, home)) for p in (*config.ro, *config.rw))]
     link_args, excluded_links, skipped_links = links.link_mount_args(worktrees, config.link_exclude, mounted, home,

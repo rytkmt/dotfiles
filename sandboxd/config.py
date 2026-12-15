@@ -37,6 +37,7 @@ class Config:
     agent_settings: dict = field(default_factory=dict)   # [agent] の name 以外（エージェントごとに解釈する）
     link_exclude: list = field(default_factory=list)     # 見せないリンクのキーワード（production と staging は常に除外）
     bundle_cache: str = "bind"
+    expose_bins: list = field(default_factory=list)  # コンテナの PATH（/opt/sbxd/bin）に、読み取り専用で見せるホストのコマンド
     ruby_default: str = None                         # .ruby-version がない worktree で使う Ruby の版（省略時は、ホストの ~/.rbenv/version）
     lemonade: str = None                             # ホストの lemonade（[lemonade] を書いたとき。使うのは T12）                       # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
 
@@ -81,6 +82,17 @@ def parse_db(table, source):
     return db
 
 
+def parse_expose(table, source):
+    """[expose] bins: / か ~/ で始まるパス（そのファイル）か、名前（ホストの PATH から探す）。"""
+    if set(table) - {"bins"}:
+        raise SbxdError(f"{source}: [expose] の知らない項目です: {', '.join(sorted(set(table) - {'bins'}))}")
+    bins = _str_list(table, "bins", source, "expose")
+    for b in bins:
+        if not (b.startswith(("/", "~/")) or re.fullmatch(r"[A-Za-z0-9_.+-]+", b)):
+            raise SbxdError(f"{source}: [expose] bins は、/ か ~/ で始まるパスか、コマンドの名前にしてください: {b}")
+    return bins
+
+
 def parse_gitlab_table(table, source):
     """[gitlab] の (host, token_env)。"""
     host, token_env = table.get("host"), table.get("token_env", "GITLAB_TOKEN")
@@ -92,10 +104,10 @@ def parse_gitlab_table(table, source):
 
 
 def parse_config(data, source="config"):
-    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "lemonade", "ruby"}
+    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "lemonade", "ruby", "expose"}
     if unknown:
         raise SbxdError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
-    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "lemonade", "ruby"):
+    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "lemonade", "ruby", "expose"):
         if not isinstance(data.get(name, {}), dict):
             raise SbxdError(f"{source}: [{name}] はテーブルにしてください")
     env, mounts, cache = data.get("env", {}), data.get("mounts", {}), data.get("cache", {})
@@ -119,6 +131,7 @@ def parse_config(data, source="config"):
     lemonade_path = lemonade.get("path", "~/.local/bin/lemonade") if "lemonade" in data else None
     if lemonade_path is not None and not (isinstance(lemonade_path, str) and lemonade_path.startswith(("/", "~/"))):
         raise SbxdError(f"{source}: [lemonade] path は、/ か ~/ で始まるパスにしてください")
+    expose_bins = parse_expose(data.get("expose", {}), source)
     ruby = data.get("ruby", {})
     if set(ruby) - {"default"}:
         raise SbxdError(f"{source}: [ruby] の知らない項目です: {', '.join(sorted(set(ruby) - {'default'}))}")
@@ -145,7 +158,8 @@ def parse_config(data, source="config"):
                   db=parse_db(db_table, source) if "db" in data else None,
                   link_exclude=_str_list(links, "exclude", source, "links"),
                   agent_name=agent_name, agent_settings=agent,
-                  gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache, lemonade=lemonade_path, ruby_default=ruby_default)
+                  gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache, lemonade=lemonade_path, ruby_default=ruby_default,
+                  expose_bins=expose_bins)
 
 
 def load_config(path=None):

@@ -1,7 +1,7 @@
 """プロファイル（~/.config/sbxd/profiles/NAME.toml）と、既存の設定（~/.config/sbx/）の初回コピー。
 
 WORKTREE ごとに、その名前（"app__feature" なら "app"）のプロファイルを読み、合わせて使う（app と core を渡せば、両方が効く）。
-- [mounts] ro、rw、[links] exclude、[env] pass、secrets は和にする（rw は、書き込み可の worktree として足す）
+- [mounts] ro、rw、[links] exclude、[env] pass、secrets、[expose] bins は和にする（rw は、書き込み可の worktree として足す）
 - [gitlab] と、[db] の settings_files 以外は、プロファイルどうし（と全体の設定）で食い違うと、エラー
 - [db] の settings_files は、そのプロファイルの WORKTREE にだけ適用する
 --profile NAME を指定すると、そのプロファイルだけを、すべての WORKTREE に使う。
@@ -12,10 +12,10 @@ import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .config import DbConfig, SbxdError, _str_list, parse_db, parse_gitlab_table
+from .config import DbConfig, SbxdError, _str_list, parse_db, parse_expose, parse_gitlab_table
 
 PROFILE_SECTIONS = {"mounts": {"ro", "rw"}, "links": {"exclude"}, "env": {"pass", "secrets"},
-                    "gitlab": {"host", "token_env"}, "db": None}
+                    "gitlab": {"host", "token_env"}, "db": None, "expose": {"bins"}}
 
 
 @dataclass
@@ -25,6 +25,7 @@ class Profile:
     link_exclude: list = field(default_factory=list)
     pass_env: list = field(default_factory=list)
     secret_env: list = field(default_factory=list)
+    expose_bins: list = field(default_factory=list)
     gitlab: tuple = None            # (host, token_env)
     db: DbConfig = None
 
@@ -53,6 +54,7 @@ def parse_profile(data, source="profile"):
     return Profile(ro=_str_list(mounts, "ro", source, "mounts"), rw=_str_list(mounts, "rw", source, "mounts"),
                    link_exclude=_str_list(links, "exclude", source, "links"),
                    pass_env=_str_list(env, "pass", source, "env"), secret_env=_str_list(env, "secrets", source, "env"),
+                   expose_bins=parse_expose(data.get("expose", {}), source),
                    gitlab=parse_gitlab_table(data["gitlab"], source) if "gitlab" in data else None,
                    db=parse_db(data["db"], source) if "db" in data else None)
 
@@ -93,12 +95,13 @@ def _db_key(db):
 def apply_profiles(config, applied):
     """全体の設定に、プロファイルを合わせた設定と、(DB の設定ファイルを探す worktree か None, settings_files) の組を返す。"""
     merged = replace(config, ro=list(config.ro), rw=list(config.rw), link_exclude=list(config.link_exclude),
-                     pass_env=list(config.pass_env), secret_env=list(config.secret_env))
+                     pass_env=list(config.pass_env), secret_env=list(config.secret_env),
+                     expose_bins=list(config.expose_bins))
     db_files = [(None, list(config.db.settings_files))] if config.db and config.db.settings_files else []
     extra_rw = []
     for name, wt, p in applied:
         for attr, src in (("ro", p.ro), ("link_exclude", p.link_exclude), ("pass_env", p.pass_env),
-                          ("secret_env", p.secret_env)):
+                          ("secret_env", p.secret_env), ("expose_bins", p.expose_bins)):
             getattr(merged, attr).extend(v for v in src if v not in getattr(merged, attr))
         extra_rw += [v for v in p.rw if v not in extra_rw]
         if p.gitlab:
