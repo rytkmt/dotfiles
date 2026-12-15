@@ -121,7 +121,7 @@
       echo 'required file number by first args';\
     else \
       git status -s | \
-      sed -e 's/^\\s\\?[A-Z?]*\\s//' | \
+      sed -E 's/^[[:space:]]?[A-Z?]*[[:space:]]//' | \
       head -n \"$1\" | \
       tail -n 1 | \
       xargs sh -c \"nvim \\$1 < /dev/tty\" -;\
