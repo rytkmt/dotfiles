@@ -58,12 +58,9 @@
     - { pkg: "github.com/itchyny/mmv/cmd/mmv@latest", bin: mmv }
 
 # Lua: luarocks packages
-- name: Install lua build dependencies
-  become: true
-  ansible.builtin.apt:
-    name:
-      - libreadline-dev
-    state: present
+# ビルドの依存（readline）は、OS ごとに、tasks/debian.yml と tasks/darwin.yml に分ける
+- name: Include OS-specific tasks
+  ansible.builtin.include_tasks: "{{ ansible_os_family | lower }}.yml"
 
 - name: Install luacheck
   ansible.builtin.shell: |

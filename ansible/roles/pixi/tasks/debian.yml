@@ -1,0 +1,7 @@
+# Debian / Ubuntu（WSL を含む）
+- name: Install lua build dependencies
+  become: true
+  ansible.builtin.apt:
+    name:
+      - libreadline-dev
+    state: present
