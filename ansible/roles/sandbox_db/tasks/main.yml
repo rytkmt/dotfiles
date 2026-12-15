@@ -1,8 +1,8 @@
-# sandbox_db: sbx（bwrap のサンドボックス）のテスト用に、PostgreSQL の専用ロールを作る。
+# sandbox_db: sbxd（Docker のサンドボックス）のテスト用に、PostgreSQL の専用ロールを作る。
 #
 # - 非スーパーユーザー、CREATEDB のみ。既存の DB は所有しない。
 #   スロット用の DB（プロファイルの database_prefix に番号を付けたもの）は、pspe の再構築で、このロール自身が作って所有する。
-# - 資格情報は ~/.config/sbx/db.toml（権限 600）に、初回だけ生成する。リポジトリには入れない。
+# - 資格情報は ~/.config/sbxd/db.toml（権限 600）に、初回だけ生成する。リポジトリには入れない。
 # - PostgreSQL に postgres ユーザーで接続できない環境では、何もしない。
 # - postgres ユーザーでの操作は root から runuser で行う（非特権ユーザーへの become で、
 #   Ansible の一時ファイルの権限エラーが出ないようにするため）。実行には sudo が要る（--ask-become-pass）。
@@ -118,10 +118,10 @@
       register: sandbox_db_public_create
       changed_when: false
 
-    # sbx は、スロットの DB を作るために、postgres DB に接続できる必要がある。PostgreSQL 14 の既定では、全ロールが
+    # sbxd は、スロットの DB を作るために、postgres DB に接続できる必要がある。PostgreSQL 14 の既定では、全ロールが
     # public スキーマに関数などを作れるため、そこに仕込まれたものを、ホスト側のスーパーユーザーのセッション
     # （pspe の DB 再構築など）が実行するおそれがある。postgres DB は通常、何も置かないので、塞いでも影響がない。
-    # （他の DB には、sbx の中継（sandbox/relay_out.py）が、そもそも接続させない。）
+    # （他の DB には、sbxd の中継（sandboxd/relay_out.py）が、そもそも接続させない。）
     - name: Revoke CREATE on the public schema of the postgres database from PUBLIC
       become: true
       ansible.builtin.command: >-
