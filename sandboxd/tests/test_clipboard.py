@@ -167,12 +167,5 @@ class BrokerAndShimTest(unittest.TestCase):
         self.assertIn(b"lemonade", run("lemonade", "open", "x").stderr)
 
 
-class HerdrOpenNvimShimTest(unittest.TestCase):
-    def test_uses_sbxd_tmux_socket(self):
-        text = (SHIMS / "herdr-open-nvim").read_text()
-        self.assertIn("/tmp/sbxd-tmux.sock", text)
-        self.assertTrue(os.access(SHIMS / "herdr-open-nvim", os.X_OK))
-
-
 if __name__ == "__main__":
     unittest.main()

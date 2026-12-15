@@ -41,6 +41,7 @@ class Config:
     bundle_cache: str = "bind"
     image_extra: list = field(default_factory=list)  # イメージに重ねる拡張（Dockerfile のあるディレクトリ。/ か ~/ で始まるパス）
     expose_bins: list = field(default_factory=list)  # コンテナの PATH（/opt/sbxd/bin）に、読み取り専用で見せるホストのコマンド
+    expose_shims: list = field(default_factory=list)  # コンテナの PATH に足す、置き換えのコマンドのディレクトリ（基盤の shims のすぐ後ろ）
     ruby_default: str = None                         # .ruby-version がない worktree で使う Ruby の版（省略時は、ホストの ~/.rbenv/version）
     clipboard: bool = False                          # クリップボードの中継（[clipboard] enabled。paste でホストの中身が読めるので、既定は無効）
     clipboard_lemonade: str = None                   # [clipboard] lemonade（PATH にないときの lemonade の場所。書けば最初に使う）                             # ホストの lemonade（[lemonade] を書いたとき。使うのは T12）                       # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
@@ -86,10 +87,10 @@ def parse_db(table, source):
     return db
 
 
-def parse_expose(table, source):
+def parse_expose(table, source, keys=("bins",)):
     """[expose] bins: / か ~/ で始まるパス（そのファイル）か、名前（ホストの PATH から探す）。"""
-    if set(table) - {"bins"}:
-        raise SbxdError(f"{source}: [expose] の知らない項目です: {', '.join(sorted(set(table) - {'bins'}))}")
+    if set(table) - set(keys):
+        raise SbxdError(f"{source}: [expose] の知らない項目です: {', '.join(sorted(set(table) - set(keys)))}")
     bins = _str_list(table, "bins", source, "expose")
     for b in bins:
         if not (b.startswith(("/", "~/")) or re.fullmatch(r"[A-Za-z0-9_.+-]+", b)):
@@ -138,7 +139,11 @@ def parse_config(data, source="config"):
     clip_lemonade = clip.get("lemonade")
     if clip_lemonade is not None and not (isinstance(clip_lemonade, str) and clip_lemonade.startswith(("/", "~/"))):
         raise SbxdError(f"{source}: [clipboard] lemonade は、/ か ~/ で始まるパスにしてください")
-    expose_bins = parse_expose(data.get("expose", {}), source)
+    expose_bins = parse_expose(data.get("expose", {}), source, keys=("bins", "shims"))
+    expose_shims = _str_list(data.get("expose", {}), "shims", source, "expose")
+    for d in expose_shims:
+        if not d.startswith(("/", "~/")):
+            raise SbxdError(f"{source}: [expose] shims は、/ か ~/ で始まるディレクトリにしてください: {d}")
     image = data.get("image", {})
     if set(image) - {"extra"}:
         raise SbxdError(f"{source}: [image] の知らない項目です: {', '.join(sorted(set(image) - {'extra'}))}")
@@ -180,7 +185,7 @@ def parse_config(data, source="config"):
                   link_exclude=_str_list(links, "exclude", source, "links"),
                   agent_name=agent_name, agent_settings=agent,
                   gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache, clipboard=clip_enabled, clipboard_lemonade=clip_lemonade, ruby_default=ruby_default,
-                  expose_bins=expose_bins, image_extra=image_extra)
+                  expose_bins=expose_bins, expose_shims=expose_shims, image_extra=image_extra)
 
 
 def load_config(path=None):

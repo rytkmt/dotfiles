@@ -100,6 +100,24 @@ def run_build(args):
 EXPOSED_DIR = "/opt/sbxd/bin"
 
 
+EXT_SHIMS_DIR = "/opt/sbxd/ext-shims"
+
+
+def expose_shims_args(dirs, home, warn=lambda msg: None):
+    """設定の [expose] shims のディレクトリを、読み取り専用で見せる引数と、PATH に足すコンテナ内のディレクトリ。"""
+    args, paths = [], []
+    for i, entry in enumerate(dirs):
+        src = expand(entry, home)
+        if not os.path.isdir(src):
+            warn(f"[expose] shims の {entry} が見つかりません（コンテナに見せません）")
+            continue
+        check_bind(os.path.realpath(src))
+        dest = f"{EXT_SHIMS_DIR}/{i}"
+        args += ["-v", f"{os.path.realpath(src)}:{dest}:ro"]
+        paths.append(dest)
+    return args, paths
+
+
 def expose_args(bins, home, warn=lambda msg: None):
     """設定の [expose] bins を、コンテナの PATH（/opt/sbxd/bin）に、読み取り専用で見せる引数。
 
@@ -210,7 +228,9 @@ def run(args, environ=None, home=None):
     for message in ruby.missing_warnings(worktrees, ruby_default, cache):
         warn(message)
     extra += ruby.ruby_run_args(cache, config.bundle_cache, run_dir, ruby_default, uid, gid)
-    path_dirs = [ruby.RBENV_SHIMS, ruby.RBENV_BIN]           # 版の選択は、コンテナの中の rbenv に任せる
+    shim_args, shim_paths = expose_shims_args(config.expose_shims, home, warn)
+    extra += shim_args
+    path_dirs = [*shim_paths, ruby.RBENV_SHIMS, ruby.RBENV_BIN]   # 拡張の shims を先に。版の選択は、コンテナの中の rbenv に任せる
     extra += expose_args(config.expose_bins, home, warn)
     path_dirs.append(EXPOSED_DIR)
     db_relay = db_user = db_password = targets = None

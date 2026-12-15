@@ -63,7 +63,7 @@ fzf の候補は、環境変数 `REPOS`（`:` 区切りのディレクトリ）�
 | git の作者 | ホストの `user.name` と `user.email` を、生成した gitconfig で渡す。GitLab の HTTPS は、credential helper がトークン（環境変数）を返す |
 | Ruby と gem | イメージには Ruby を入れない。`~/.cache/sbxd/rbenv/versions`（入れた版すべて）を、いつも読み取り専用で見せ、版の選択は、コンテナの中の `rbenv` が worktree ごとに行う（`.ruby-version`。なければ、ホストの `~/.rbenv/version` か、設定の `[ruby] default`）。gem は、1つの置き場（`~/.cache/sbxd/bundle`）を共有し、bundler が Ruby の ABI（`3.4.0` など）ごとに分ける |
 | 終わり方 | tmux を抜けると、コンテナ、ネットワーク、秘密の一時ディレクトリを後始末する。ペインを閉じたとき（SIGHUP、SIGTERM）も同じ。SIGKILL などで残ったものは、次の起動時か `sbxd clean` で消す |
-| ホストのコマンドの置き換え | `sandboxd/shims/` が、PATH の先頭（`/opt/sbxd/shims`）にある。`herdr-open-nvim`（中の tmux で開く）、`clipcopy`、`clippaste`、`lemonade`（どれも copy と paste だけ。ホストの sbxd の中継に頼む）、`sbxd-glab`、`sbxd-issue-note`、`sbxd-backlog`、`sbxd show`。ホストのコマンドを見せたいときは、設定の `[expose] bins` |
+| ホストのコマンドの置き換え | `sandboxd/shims/` が、PATH の先頭（`/opt/sbxd/shims`）にある。`clipcopy`、`clippaste`、`lemonade`（どれも copy と paste だけ。ホストの sbxd の中継に頼む）、`sbxd show`、`bundle`（同時の install のロック）。環境ごとの置き換えは、設定の `[expose] shims` のディレクトリ（基盤の shims のすぐ後ろに足す）。ホストのコマンドを見せたいときは、`[expose] bins` |
 
 仕組み: コンテナは、内部ネットワークにだけつながります。プロキシ（`egress_proxy.py`）と DB の中継（`relay_out.py`）は、内部ネットワークと外向きの両方につながる、別のコンテナで動きます。
 コンテナの中の `127.0.0.1` の 5432 と 6379 は、起動ラッパー（`shims/sbxd-init`）が、中継のコンテナへ転送します（`shims/sbxd-relay`）。どれも Python の標準ライブラリだけです。
@@ -81,7 +81,7 @@ sbx からの移行の記録として残しています。
 | Kiro の認証 | ホストのものを共有（書き込み可） | 起動のたびに、ホストの認証の行だけを、sbxd 専用のファイルへコピーする（ホストのファイルには書かない） |
 | 会話の記録 | `~/.local/share/sbx/kiro/` | `~/.local/share/sbxd/kiro/`（コンテナの `~/.kiro`） |
 | agent | `sandbox` | `sandbox-d`（コマンド置換を含むコマンドは、例外なく自動承認しない） |
-| 専用コマンド | `sbx-glab`、`sbx-issue-note`、`sbx-backlog` | `sbxd-glab`、`sbxd-issue-note`、`sbxd-backlog` |
+| 専用コマンド | `sbx-glab`、`sbx-issue-note`、`sbx-backlog` | `sbxd-glab`、`sbxd-issue-note`、`sbxd-backlog`（環境ごとの拡張。`[expose] shims`） |
 | `--` の後ろ | Kiro への引数 | 同じ（任意のコマンドは `sbxd exec`） |
 | 設定 | `~/.config/sbx/` | `~/.config/sbxd/` |
 | クリップボード | unix ソケットの中継 | 内部ネットワークのゲートウェイ IP の TCP と、セッションごとの合言葉 |
@@ -134,6 +134,7 @@ extra = ["~/my-sbxd/image"]              # 基盤のイメージに重ねる拡�
 
 [expose]
 bins = ["~/bin/pspe", "slotlock"]        # コンテナの PATH（/opt/sbxd/bin）に、読み取り専用で見せるホストのコマンド
+shims = ["~/my-sbxd/shims"]              # コンテナの PATH に足す、置き換えのコマンドのディレクトリ（全体の設定だけに書ける）
                                          # （/ か ~/ はそのファイル、名前だけなら PATH から探す。見つからないものは、警告して見せない）
 
 [ruby]

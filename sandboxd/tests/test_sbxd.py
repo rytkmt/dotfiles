@@ -244,6 +244,30 @@ class ExposeTest(unittest.TestCase):
         self.assertEqual(merged.expose_bins, ["~/bin/pspe", "slotlock", "~/bin/app-tool"])
 
 
+class ExposeShimsTest(unittest.TestCase):
+    def test_dirs_are_mounted_and_put_on_path_in_order(self):
+        from sandboxd import cli
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(os.path.realpath(d))
+            (home / "a").mkdir()
+            (home / "b").mkdir()
+            warnings = []
+            args, paths = cli.expose_shims_args(["~/a", "~/none", str(home / "b")], home, warnings.append)
+        self.assertEqual(pairs(args, "-v"), [f"{home}/a:/opt/sbxd/ext-shims/0:ro", f"{home}/b:/opt/sbxd/ext-shims/2:ro"])
+        self.assertEqual(paths, ["/opt/sbxd/ext-shims/0", "/opt/sbxd/ext-shims/2"])
+        self.assertEqual(len(warnings), 1)
+
+    def test_config(self):
+        self.assertEqual(parse_config({"expose": {"shims": ["~/x"]}}).expose_shims, ["~/x"])
+        with self.assertRaises(SbxdError):
+            parse_config({"expose": {"shims": ["rel"]}})
+        from sandboxd import profiles
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "app.toml").write_text('[expose]\nshims = ["~/x"]\n')       # プロファイルには書けない（全体の設定だけ）
+            with self.assertRaises(SbxdError):
+                profiles.load_profile("app", d)
+
+
 class PathEnvTest(unittest.TestCase):
     def test_order(self):
         from sandboxd.dockerargs import path_env
