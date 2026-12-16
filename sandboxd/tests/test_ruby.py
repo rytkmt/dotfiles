@@ -161,6 +161,29 @@ class PrepareArgsTest(unittest.TestCase):
 
 
 class BundleShimTest(unittest.TestCase):
+    def run_shim(self, path_order):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            fake = Path(d) / "bin"
+            fake.mkdir()
+            (fake / "bundle").write_text("#!/bin/sh\necho real-bundle\n")
+            (fake / "bundle").chmod(0o755)
+            dirs = {"shims": str(dockerargs.SHIMS_SRC), "fake": str(fake), "empty": d}
+            path = ":".join(dirs[k] for k in path_order) + ":/usr/bin:/bin"
+            return subprocess.run([str(dockerargs.SHIMS_SRC / "bundle"), "-v"], capture_output=True, text=True,
+                                  env={"PATH": path}, timeout=10)
+
+    def test_finds_the_real_bundle_wherever_the_shims_dir_is_in_path(self):
+        for order in (["shims", "fake"], ["empty", "shims", "fake"], ["fake", "shims"]):
+            with self.subTest(order=order):
+                r = self.run_shim(order)
+                self.assertEqual((r.returncode, r.stdout.strip()), (0, "real-bundle"))
+
+    def test_no_real_bundle_fails_instead_of_looping(self):
+        r = self.run_shim(["empty", "shims"])
+        self.assertEqual(r.returncode, 127)
+        self.assertIn("bundle がありません", r.stderr)
+
     def test_shim_is_executable_and_locks_mutations(self):
         shim = dockerargs.SHIMS_SRC / "bundle"
         self.assertTrue(os.access(shim, os.X_OK))

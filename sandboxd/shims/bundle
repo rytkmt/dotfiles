@@ -1,8 +1,26 @@
 #!/bin/sh
 # bundle の薄いラッパー。gem を書き換えるサブコマンドは、版ごとに共有する gem の置き場のロックを取って実行する
 # （同じ Ruby の版のサンドボックスが、同時に bundle install しても壊れないように）。
-self_dir=$(dirname "$0")
-real=$(PATH=$(printf '%s' "$PATH" | sed "s#^$self_dir:##") command -v bundle) || { echo "bundle がありません" >&2; exit 127; }
+#
+# 本物の bundle は、PATH から、このラッパーのディレクトリを（どの位置にあっても）除いて探す。PATH を組み直して
+# このディレクトリが先頭でなくなっても、自分自身を呼び続けない（以前は、先頭のときだけ除いていて、無限に呼び続けた）。
+self_dir=$(cd "$(dirname "$0")" && pwd -P)
+self=$self_dir/$(basename "$0")
+search=""
+old_ifs=$IFS
+IFS=:
+for d in $PATH; do
+  [ -n "$d" ] || continue
+  [ "$(cd "$d" 2>/dev/null && pwd -P)" = "$self_dir" ] && continue
+  search="${search:+$search:}$d"
+done
+IFS=$old_ifs
+real=$(PATH=$search command -v bundle) || { echo "bundle がありません（Ruby が使えません。sbxd を起動したときの警告を確かめてください）" >&2; exit 127; }
+real_dir=$(cd "$(dirname "$real")" && pwd -P)
+if [ "$real_dir/$(basename "$real")" = "$self" ]; then        # リンクなどで、まだ自分を指していたら、止める
+  echo "bundle のラッパー（$self）が、自分自身を見つけました。PATH を確かめてください" >&2
+  exit 127
+fi
 case "${1:-}" in
   install|update|add|remove|lock|cache|package|pristine|binstubs)
     exec flock "${BUNDLE_PATH:-/opt/sbxd/bundle}/.sbxd.lock" "$real" "$@" ;;
