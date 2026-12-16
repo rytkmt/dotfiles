@@ -176,6 +176,19 @@ macOS のみ: ruby-build のビルドに、Homebrew のパッケージ（`openss
 
 ターミナルのフォントに、`HackGen Console NF`（common の cask の `font-hackgen-nerd`）などを指定する。
 
+### [手動] macOS のみ: Colima（sbxd を使うとき）
+
+`colima` と `docker` の CLI は、ansible（common）が Homebrew で入れる。Colima の VM は、自動では起動しないので、手動で起動する。
+
+```shell
+colima start
+docker info    # 接続できることを確かめる
+```
+
+VM のリソース（CPU、メモリ、ディスク）の既定値では、sbxd のイメージのビルドや rspec の実行に足りない可能性がある。足りなければ、`colima start --cpu 4 --memory 8 --disk 60` のように指定する（`--vm-type vz --mount-type virtiofs` が、Apple Silicon では、速い）。設定は `~/.colima/default/colima.yaml` に残る。
+
+sbxd を Mac で動かすために、確認が済んでいない項目は、`sandboxd/README.md` の「Mac で確認する項目」を参照（DB の中継とクリップボードの中継など）。Linux の Docker は、ansible では入れていない（apt の docker-ce などを、手動で入れる）。
+
 ---
 
 ## 参考

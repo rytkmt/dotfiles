@@ -4,11 +4,15 @@
 #   libssl-dev → openssl@3 / pkg-config → pkgconf / sqlformat → sqlparse / poppler-utils → poppler
 #   postgresql-client → libpq（keg-only のため、psql を使うには PATH に $(brew --prefix libpq)/bin が要る）
 #   fd-find → fd（コマンド名が fd のため、シンボリックリンクは不要）/ fzf は brew の最新版で、バージョン判定は不要
+#   Docker: sbxd の前提。Mac は Colima（Docker のランタイム）と docker の CLI を入れる。Linux の Docker は、ansible では入れていない
+#   （apt の docker-ce などを、手動で入れている）。Colima の起動と、VM のリソースの設定は、手動（how_to_setting.md を参照）
 # macOS 標準で足りるもの（入れない）: make、zsh、unzip、python3（Xcode のコマンドラインツールを含む）
 # Linux のみ（入れない）: libxcb（apt の lib*-dev は、silicon のビルド用）
 - name: Install Homebrew packages
   community.general.homebrew:
     name:
+      - colima
+      - docker
       - cmake
       - gettext
       - ripgrep
