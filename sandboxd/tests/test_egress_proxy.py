@@ -110,6 +110,7 @@ class ProxyIntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.echo = await _start_echo()
         self.echo_port = _port_of(self.echo)
         self.servers = [self.echo]
+        self.proxy_ports = set()
 
     async def asyncTearDown(self):
         for s in self.servers:
@@ -121,6 +122,8 @@ class ProxyIntegrationTest(unittest.IsolatedAsyncioTestCase):
     async def _start_proxy(self, mode, allow_ports=None, listen="tcp:127.0.0.1:0"):
         server = await egress_proxy.serve(listen, mode, self.allow, self.log_file, allow_ports or (self.echo_port,))
         self.servers.append(server)
+        if listen.startswith("tcp:"):
+            self.proxy_ports.add(_port_of(server))
         return server
 
     async def _request(self, port, raw):
@@ -135,8 +138,11 @@ class ProxyIntegrationTest(unittest.IsolatedAsyncioTestCase):
         return f"CONNECT 127.0.0.1:{port} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode()
 
     def _records(self):
+        """記録のうち、テストが送ったもの。プロキシ自身のポートあての要求は除く（テストの外のプロセスが、OS が選んだ
+        空きポートに、たまたまつないでくることがあるため。例: GET / HTTP/1.1 Host: 127.0.0.1:<プロキシのポート>）。"""
         with open(self.log_path, encoding="utf-8") as f:
-            return [json.loads(line) for line in f if line.strip()]
+            recs = [json.loads(line) for line in f if line.strip()]
+        return [r for r in recs if not (r.get("host") == "127.0.0.1" and r.get("port") in self.proxy_ports)]
 
     async def _echo_through(self, reader, writer):
         writer.write(b"ping")

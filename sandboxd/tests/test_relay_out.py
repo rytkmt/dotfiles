@@ -27,6 +27,11 @@ def _port_of(server):
 
 
 
+def _stray(data):
+    """テストの外のプロセスが、OS が選んだ空きポートに、たまたまつないできたもの（HTTP の要求など）。偽の上流では数えない。"""
+    return data.startswith((b"GET ", b"HEAD ", b"POST ", b"PUT ", b"OPTIONS ", b"CONNECT "))
+
+
 def _startup(**params):
     body = b"".join(k.encode() + b"\0" + v.encode() + b"\0" for k, v in params.items()) + b"\0"
     return struct.pack("!II", 8 + len(body), 196608) + body
@@ -48,8 +53,11 @@ class PgFilterTest(unittest.IsolatedAsyncioTestCase):
         self.received = []
 
         async def fake_pg(reader, writer):
-            self.connections += 1
             data = await reader.read(4096)
+            if _stray(data):
+                writer.close()
+                return
+            self.connections += 1
             self.received.append(data)
             writer.write(b"R-ok")
             await writer.drain()
@@ -153,7 +161,11 @@ class PgDatabaseFilterTest(unittest.IsolatedAsyncioTestCase):
         self.received = []
 
         async def fake_pg(reader, writer):
-            self.received.append(await reader.read(4096))
+            data = await reader.read(4096)
+            if _stray(data):
+                writer.close()
+                return
+            self.received.append(data)
             writer.write(b"R-ok")
             await writer.drain()
             writer.close()
@@ -207,7 +219,11 @@ class TcpListenTest(unittest.IsolatedAsyncioTestCase):
         self.upstream_data = []
 
         async def fake_pg(reader, writer):
-            self.upstream_data.append(await reader.read(4096))
+            data = await reader.read(4096)
+            if _stray(data):
+                writer.close()
+                return
+            self.upstream_data.append(data)
             writer.write(b"R-ok")
             await writer.drain()
             writer.close()
