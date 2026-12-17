@@ -1,0 +1,27 @@
+#!/bin/sh
+# bd（beads）の薄いラッパー。ホストでは、direnv が .envrc の BEADS_DIR を読み込むので、コンテナの中でも同じにする
+# （コンテナのシェルは、direnv のフックを経由しない）。
+#
+# - -C / --directory は、cd に置き換える。bd の -C は、その先に .beads がないと失敗する（rx_1 系は、BEADS_DIR で共有の DB を使う）
+# - 継承した BEADS_DIR は外し、対象のディレクトリの .envrc に決めさせる（direnv exec）
+# - 本物の bd は、ホストから /opt/sbxd/bin/bd に見せている（環境変数 SBXD_BD で変えられる。テスト用）
+real=${SBXD_BD:-/opt/sbxd/bin/bd}
+[ -x "$real" ] || { echo "bd がありません（設定の [beads] enabled と、ホストの bd を確かめてください）" >&2; exit 127; }
+dir=$PWD
+n=$#
+while [ "$n" -gt 0 ]; do
+  a=$1; shift; n=$((n - 1))
+  case $a in
+    -C|--directory)
+      [ "$n" -gt 0 ] || { echo "bd: $a には、ディレクトリを指定してください" >&2; exit 2; }
+      dir=$1; shift; n=$((n - 1)) ;;
+    --directory=*) dir=${a#--directory=} ;;
+    *) set -- "$@" "$a" ;;
+  esac
+done
+cd "$dir" || exit 2
+unset BEADS_DIR
+if command -v direnv >/dev/null 2>&1; then
+  exec direnv exec "$dir" "$real" "$@"
+fi
+exec "$real" "$@"

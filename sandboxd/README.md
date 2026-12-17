@@ -43,6 +43,7 @@ fzf の候補は、環境変数 `REPOS`（`:` 区切りのディレクトリ）�
 - [tmux の操作](#tmux-の操作)
 - [herdr との組み合わせ](#herdr-との組み合わせ)
 - [DB（テスト用）](#dbテスト用)
+- [beads（bd）](#beadsbd)
 - [Kiro とエージェントの分離](#kiro-とエージェントの分離)
 - [限界と、受け入れている割り切り](#限界と受け入れている割り切り)
 - [困ったとき](#困ったとき)
@@ -62,6 +63,7 @@ fzf の候補は、環境変数 `REPOS`（`:` 区切りのディレクトリ）�
 | 環境変数 | 許可したものだけ。秘密は、ホストの tmpfs の一時ファイルを読み取り専用で見せ、中の起動ラッパーが環境変数にする（`docker inspect` と `ps` に出ない） |
 | git の作者 | ホストの `user.name` と `user.email` を、生成した gitconfig で渡す。GitLab の HTTPS は、credential helper がトークン（環境変数）を返す |
 | Ruby と gem | イメージには Ruby を入れない。`~/.cache/sbxd/rbenv/versions`（入れた版すべて）を、いつも読み取り専用で見せ、版の選択は、コンテナの中の `rbenv` が worktree ごとに行う（`.ruby-version`。なければ、ホストの `~/.rbenv/version` か、設定の `[ruby] default`）。gem は、1つの置き場（`~/.cache/sbxd/bundle`）を共有し、bundler が Ruby の ABI（`3.4.0` など）ごとに分ける |
+| beads（bd） | 設定の `[beads] enabled = true` のとき、各 worktree の beads の DB（`.beads`）を、ホストと同じパスで、書き込み可で見せる。コンテナの中の `bd` は、シム（`shims/bd`）が、`-C` を `cd` にして、direnv で `.envrc` の `BEADS_DIR` を読み込んでから、本物の `bd` を実行する。詳しくは「[beads（bd）](#beadsbd)」 |
 | 終わり方 | tmux を抜けると、コンテナ、ネットワーク、秘密の一時ディレクトリを後始末する。ペインを閉じたとき（SIGHUP、SIGTERM）も同じ。SIGKILL などで残ったものは、次の起動時か `sbxd clean` で消す |
 | ホストのコマンドの置き換え | `sandboxd/shims/` が、PATH の先頭（`/opt/sbxd/shims`）にある。`clipcopy`、`clippaste`、`lemonade`（どれも copy と paste だけ。ホストの sbxd の中継に頼む）、`sbxd show`、`bundle`（同時の install のロック）。環境ごとの置き換えは、設定の `[expose] shims` のディレクトリ（基盤の shims のすぐ後ろに足す）。ホストのコマンドを見せたいときは、`[expose] bins` |
 
@@ -75,7 +77,7 @@ sbx からの移行の記録として残しています。
 | 項目 | sbx | sbxd |
 | --- | --- | --- |
 | 隔離 | bwrap（Linux 専用） | Docker（Linux。Mac は Colima を前提） |
-| ツール | ホストの `~/.local/bin`、`~/.rbenv` などを見せる | イメージに入れる（zsh、tmux、git、glab、nvim、fzf、jq、ripgrep、psql、python3、Node、kiro-cli）。Ruby は別のキャッシュ |
+| ツール | ホストの `~/.local/bin`、`~/.rbenv` などを見せる | イメージに入れる（zsh、tmux、git、glab、nvim、fzf、jq、ripgrep、psql、python3、direnv、Node、kiro-cli）。Ruby は別のキャッシュ |
 | 外への通信 | ネットワークなし + unix ソケットの中継 | 内部ネットワーク + プロキシのコンテナ |
 | DB と Redis | 外側のプロセスが中継 | 中継のコンテナが `host.docker.internal` へ（ホスト側の設定が要る。[DB](#dbテスト用)） |
 | Kiro の認証 | ホストのものを共有（書き込み可） | 起動のたびに、ホストの認証の行だけを、sbxd 専用のファイルへコピーする（ホストのファイルには書かない） |
@@ -136,6 +138,9 @@ extra = ["~/my-sbxd/image"]              # 基盤のイメージに重ねる拡�
 bins = ["~/bin/pspe", "slotlock"]        # コンテナの PATH（/opt/sbxd/bin）に、読み取り専用で見せるホストのコマンド
 shims = ["~/my-sbxd/shims"]              # コンテナの PATH に足す、置き換えのコマンドのディレクトリ（全体の設定だけに書ける）
                                          # （/ か ~/ はそのファイル、名前だけなら PATH から探す。見つからないものは、警告して見せない）
+
+[beads]
+enabled = true                           # コンテナの中で bd（beads）を使えるようにする。既定は false（DB を書き込み可で見せるため）
 
 [ruby]
 default = "3.3.10"                       # .ruby-version がない worktree で使う版（省略時は、ホストの ~/.rbenv/version）
@@ -224,6 +229,18 @@ OS の起動の順番を、systemd の drop-in で、Docker のあとにして�
 コンテナ（サンドボックス）自体は内部ネットワークにしかつながっていないので、`172.17.0.1` には直接届きません。届くのは中継のコンテナだけです。
 ただし、Redis は認証がないので、デフォルトの bridge 上の、ほかのコンテナからも届きます。
 
+## beads（bd）
+
+設定に `[beads] enabled = true` を書くと、コンテナの中で `bd` が、ホストと同じ DB を使います。
+
+- ホストの sbxd が、`-w` の worktree ごとに、direnv を通して `bd where --json` を実行し、DB の場所を決めます（rx_1 系は `.envrc` の `BEADS_DIR` で共有の DB、それ以外は、メインのチェックアウトの `.beads`）。direnv が `.envrc` を許可していない worktree は、警告して飛ばします（`direnv allow` が要ります）。
+- 決めた DB のディレクトリと、その隣の `<DB>.gate.lock`（同時に使うときの排他）を、ホストと同じパスで、書き込み可で見せます。worktree の中の `.beads` は、すでに見えています。
+- 本物の `bd` は、ホストのものを、`/opt/sbxd/bin/bd` に読み取り専用で見せます。コンテナの中のシェルは direnv のフックを経由しないので、`bd` はシム（`shims/bd`）です。シムは、`-C` / `--directory` を `cd` に置き換え（`bd -C` は、先に `.beads` がないと失敗するため）、継承した `BEADS_DIR` を外してから、`direnv exec` で本物の `bd` を実行します。
+- direnv の許可の記録（`~/.local/share/direnv`）は、`[mounts] ro` で見せてください。見せないと、`.envrc` が読み込まれません。
+- ホストの `git config beads.role` は、環境変数で渡します（渡さないと、`bd` が毎回警告します）。
+- `bd` の最初のお知らせ（利用状況の送信について）は、コンテナのホームが空なので、毎回出ます。ホストの `~/.config/bd` を `[mounts] ro` で見せると、ホストの設定（`metrics.disabled` など）が効き、出なくなります。
+- 割り切り: エージェントは、DB を書き換えられます（タスクの作成、更新、削除）。壊されたときのために、DB のバックアップを取っておいてください。
+
 ## Kiro とエージェントの分離
 
 - Kiro の認証: 起動のたびに、ホストの kiro-cli の `data.sqlite3` を読み取り専用で開き、認証の行（`auth_kv` と、`state` の IdC とプロファイルの行）だけを、`~/.local/share/sbxd/kiro-cli/data.sqlite3` へコピーします。会話の記録はコピーしません。ホストのファイルには書きません。
@@ -294,6 +311,7 @@ bash sandboxd/tests/smoke_tmux.sh                   # tmux（Kiro とシェル�
 bash sandboxd/tests/smoke_herdr.sh                  # herdr のペインで Kiro と状態表示。Kiro のクレジットを少し使う。herdr の中で実行する
 bash sandboxd/tests/smoke_clipboard.sh              # クリップボードの中継（clipcopy、clippaste、lemonade）。SMOKE_REAL_CLIPBOARD=1 で、本来のクリップボードも（元に戻す）
 bash sandboxd/tests/smoke_cleanup.sh                # SIGKILL のあとの掃除
+bash sandboxd/tests/smoke_beads.sh                  # コンテナの中の bd（自分の .beads、.envrc の共有 DB、許可していない .envrc）。bd と direnv がホストに要る
 ```
 
 実トークンや、実際のクリップボード、Kiro のクレジットを使うものは、環境変数で明示したときだけ動きます。

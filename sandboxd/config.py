@@ -42,6 +42,7 @@ class Config:
     image_extra: list = field(default_factory=list)  # イメージに重ねる拡張（Dockerfile のあるディレクトリ。/ か ~/ で始まるパス）
     expose_bins: list = field(default_factory=list)  # コンテナの PATH（/opt/sbxd/bin）に、読み取り専用で見せるホストのコマンド
     expose_shims: list = field(default_factory=list)  # コンテナの PATH に足す、置き換えのコマンドのディレクトリ（基盤の shims のすぐ後ろ）
+    beads: bool = False                              # [beads] enabled（コンテナの中で bd を使えるようにする。DB を書き込み可で見せるので、既定は無効）
     ruby_default: str = None                         # .ruby-version がない worktree で使う Ruby の版（省略時は、ホストの ~/.rbenv/version）
     clipboard: bool = False                          # クリップボードの中継（[clipboard] enabled。paste でホストの中身が読めるので、既定は無効）
     clipboard_lemonade: str = None                   # [clipboard] lemonade（PATH にないときの lemonade の場所。書けば最初に使う）                             # ホストの lemonade（[lemonade] を書いたとき。使うのは T12）                       # gem の置き場: bind（~/.cache/sbxd/bundle）か volume（named volume。Mac 向け）
@@ -109,10 +110,10 @@ def parse_gitlab_table(table, source):
 
 
 def parse_config(data, source="config"):
-    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "clipboard", "ruby", "expose", "image"}
+    unknown = set(data) - {"env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "clipboard", "ruby", "expose", "image", "beads"}
     if unknown:
         raise SbxdError(f"{source}: 知らない項目です: {', '.join(sorted(unknown))}")
-    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "clipboard", "ruby", "expose", "image"):
+    for name in ("env", "mounts", "cache", "gitlab", "db", "links", "agent", "shell", "clipboard", "ruby", "expose", "image", "beads"):
         if not isinstance(data.get(name, {}), dict):
             raise SbxdError(f"{source}: [{name}] はテーブルにしてください")
     env, mounts, cache = data.get("env", {}), data.get("mounts", {}), data.get("cache", {})
@@ -144,6 +145,12 @@ def parse_config(data, source="config"):
     for d in expose_shims:
         if not d.startswith(("/", "~/")):
             raise SbxdError(f"{source}: [expose] shims は、/ か ~/ で始まるディレクトリにしてください: {d}")
+    beads = data.get("beads", {})
+    if set(beads) - {"enabled"}:
+        raise SbxdError(f"{source}: [beads] の知らない項目です: {', '.join(sorted(set(beads) - {'enabled'}))}")
+    beads_enabled = beads.get("enabled", False)
+    if not isinstance(beads_enabled, bool):
+        raise SbxdError(f"{source}: [beads] enabled は、true か false にしてください")
     image = data.get("image", {})
     if set(image) - {"extra"}:
         raise SbxdError(f"{source}: [image] の知らない項目です: {', '.join(sorted(set(image) - {'extra'}))}")
@@ -184,7 +191,7 @@ def parse_config(data, source="config"):
                   db=parse_db(db_table, source) if "db" in data else None,
                   link_exclude=_str_list(links, "exclude", source, "links"),
                   agent_name=agent_name, agent_settings=agent,
-                  gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache, clipboard=clip_enabled, clipboard_lemonade=clip_lemonade, ruby_default=ruby_default,
+                  gitlab_host=host, gitlab_token_env=token_env, bundle_cache=bundle_cache, clipboard=clip_enabled, clipboard_lemonade=clip_lemonade, ruby_default=ruby_default, beads=beads_enabled,
                   expose_bins=expose_bins, expose_shims=expose_shims, image_extra=image_extra)
 
 

@@ -11,7 +11,7 @@ from pathlib import Path
 from .build import ensure_image, image_tag
 from .config import SbxdError, load_config
 from .dockerargs import build_run_args, check_bind, expand, path_env, prepare_nested_mount_points
-from . import agents, cleanup, clipboard, credentials, database, herdr, links, network, pick, profiles
+from . import agents, beads, cleanup, clipboard, credentials, database, herdr, links, network, pick, profiles
 from . import session as tmux_session
 from . import ruby
 from .ruby import cache_root, prepare
@@ -231,7 +231,14 @@ def run(args, environ=None, home=None):
     shim_args, shim_paths = expose_shims_args(config.expose_shims, home, warn)
     extra += shim_args
     path_dirs = [*shim_paths, ruby.RBENV_SHIMS, ruby.RBENV_BIN]   # 拡張の shims を先に。版の選択は、コンテナの中の rbenv に任せる
-    extra += expose_args(config.expose_bins, home, warn)
+    bins = list(config.expose_bins)
+    beads_dbs = []
+    if config.beads:                             # コンテナの中の bd（shims/bd が、direnv を通して実行する）と、その DB
+        if not any(Path(b).name == "bd" for b in bins):
+            bins.append("bd")
+        beads_dbs = beads.databases(worktrees, environ, warn)
+        extra += beads.run_args(beads_dbs, worktrees) + beads.role_args()
+    extra += expose_args(bins, home, warn)
     path_dirs.append(EXPOSED_DIR)
     db_relay = db_user = db_password = targets = None
     if config.db and worktrees:
@@ -263,6 +270,8 @@ def run(args, environ=None, home=None):
         if config.db:
             summary.append(f"DB: 専用ロール、{config.db.database_prefix}{config.db.slot_min}〜{config.db.slot_max} と postgres、"
                            f"差し替える設定ファイル: {len(targets or [])} 件")
+        if config.beads:
+            summary.append(f"beads: {', '.join(beads_dbs) or '(DB なし)'}")
         if config.gitlab_host:
             summary.append(f"GitLab: {config.gitlab_host}")
         summary += [f"見せなかったリンク: {x}" for x in skipped_links]

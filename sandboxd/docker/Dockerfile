@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential autoconf bison patch \
       libssl-dev libyaml-dev libreadline-dev zlib1g-dev libffi-dev libgdbm-dev \
       libpq-dev libxml2-dev libxslt1-dev libcurl4-openssl-dev \
-      shared-mime-info tmux zsh jq ripgrep postgresql-client python3 \
+      shared-mime-info tmux zsh jq ripgrep postgresql-client python3 direnv \
     && rm -rf /var/lib/apt/lists/*
 
 ENV RBENV_ROOT=/opt/rbenv-src
