@@ -363,6 +363,7 @@ host = "gitlab.example.com"              # glab と git（HTTPS）で使う GitL
 settings_files = ["config/settings/test.local.yml"]   # db.user と db.password を、専用ロールに差し替える設定ファイル
 database_prefix = "test_app"             # スロットの DB 名は、これに番号を付けたもの（test_app91 など）
 # host = "host.docker.internal", pg_port = 5432, redis_port = 6379, slot_min = 91, slot_max = 99（省略時の値）
+# plugin = "pspe"（省略時の値。DB の使い方のプラグイン。settings_files、database_prefix、slot_min、slot_max は、pspe の項目）
 ```
 
 `ro`、`rw`、`links`、`env`、`expose` は和にします。`[gitlab]` と、`[db]` の `settings_files` 以外は、食い違うとエラーです。
@@ -450,6 +451,34 @@ tmux のソケットは、コンテナの中の `/tmp/sbxd-tmux.sock` です。
 - PostgreSQL には、専用ロール（スーパーユーザーではない、`CREATEDB` だけ）でしか入れません。接続できる DB も、スロットの DB（`<database_prefix>91`〜`99`）と `postgres` だけです。中継が、接続の最初のメッセージを調べて、それ以外を切ります。
 - `settings_files` の設定ファイルの `db.user` と `db.password` を、専用ロールのものに差し替えた複製を、元のファイルに読み取り専用で重ねます（ホストのファイルは変更しない）。
 - `pspe` を、sbxd 専用のスロット（既定は 91〜99）と、専用の `slotlock` の記録（`~/.local/share/sbxd/slotlock/`）で使います。
+- 専用ロールは、ansible の `sandbox_db` ロールで作ります（sudo が要る）。
+
+DB の使い方（スロット、設定ファイルの差し替え）は、プラグインが受け持ちます。`[db]` の `plugin` で選びます（省略すると `pspe`）。
+
+| 受け持ち | 置き場 | 内容 |
+| --- | --- | --- |
+| コア | `sandboxd/database.py` | 中継のコンテナ、コンテナ内の 5432 と 6379 の転送、専用ロールの資格情報（`db.toml`）の読み込み。`[db]` の `host`、`pg_port`、`redis_port`、`plugin` |
+| プラグイン `pspe`（既定） | `sandboxd/dbplugins/pspe.py` | `pspe` と `slotlock` のスロット（`database_prefix`、`slot_min`、`slot_max`）、設定ファイル（`settings_files`）の `db.user` と `db.password` の差し替え。中継が通す DB（スロットの DB と `postgres`）の決定 |
+
+`pspe` が受け持つ `[db]` の項目:
+
+- `database_prefix`、`slot_min`、`slot_max`: スロットの DB 名（`<database_prefix>91`〜`99`）と範囲。
+- `settings_files`: `db.user` と `db.password` を、専用ロールのものに差し替えた複製を、元のファイルに読み取り専用で重ねます（ホストのファイルは変更しない）。プロファイルに書くと、そのプロファイルの worktree だけに適用します。
+- `pspe` を、sbxd 専用のスロット（既定は 91〜99）と、専用の `slotlock` の記録（`~/.local/share/sbxd/slotlock/`）で使います。
+
+別の使い方（Rails 以外のアプリなど）に対応するときは、次の関数と値を持つモジュールを `sandboxd/dbplugins/` に足し、`sandboxd/dbplugins/__init__.py` の `PLUGINS` に登録して、`[db] plugin` を変えます。`[db]` のコアの項目以外は、すべてプラグインが検証して解釈します。
+
+| 関数・値 | 役割 |
+| --- | --- |
+| `PER_WORKTREE` | プロファイルで、その worktree だけに適用する項目名のタプル（プロファイルどうしの食い違いの検査から外す。`pspe` は `("settings_files",)`） |
+| `check_settings(settings, source)` | `[db]` の、コアの項目以外の検証。既定値を補った辞書を返す |
+| `databases(settings)` | 中継が通す PostgreSQL の DB の名前（のリスト） |
+| `setup(settings, worktrees, per_worktree, environ, home)` | 起動の前に、ホスト側で決めること（書き込まない）。`state` を返す。`per_worktree` は、`[(worktree か None, {PER_WORKTREE の項目: 値})]` |
+| `run_args(state, settings, worktrees, run_dir)` | サンドボックスの docker run の引数（秘密を含まない） |
+| `skip_targets(state)` | 別の仕組みで重ねたファイル（worktree のリンクの処理から外す） |
+| `summary(settings, state)` | `-v` と `--dry-run` で表示する、1行の説明 |
+| `prepare(state, run_dir, user, password)` | 起動の直前に、ホスト側で行う書き込み（置き場の作成、設定ファイルの複製など） |
+
 - 専用ロールは、ansible の `sandbox_db` ロールで作ります（sudo が要る）。
 
 ホスト側に必要な設定（Linux。Docker の bridge のゲートウェイが `172.17.0.1` の場合）:

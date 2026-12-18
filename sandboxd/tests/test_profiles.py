@@ -8,7 +8,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from sandboxd import pick, profiles  # noqa: E402
-from sandboxd.config import Config, DbConfig, SbxdError  # noqa: E402
+from sandboxd.config import Config, SbxdError, parse_config  # noqa: E402
 
 RX1 = """
 [mounts]
@@ -64,9 +64,10 @@ class ProfilesTest(unittest.TestCase):
         self.assertEqual(merged.ro, ["~/workspace"])
         self.assertEqual(merged.link_exclude, ["secret"])
         self.assertEqual(merged.gitlab_host, "gitlab.example.test")
-        self.assertEqual(merged.db.database_prefix, "test_x")
-        self.assertEqual(db_files, [(Path("/w/rx_1__a"), ["config/settings/test.local.yml"]),
-                                    (Path("/w/rx_1_core__b"), ["spec/dummy/config/settings/test.local.yml"])])
+        self.assertEqual(merged.db.settings["database_prefix"], "test_x")
+        self.assertNotIn("settings_files", merged.db.settings)
+        self.assertEqual(db_files, [(Path("/w/rx_1__a"), {"settings_files": ["config/settings/test.local.yml"]}),
+                                    (Path("/w/rx_1_core__b"), {"settings_files": ["spec/dummy/config/settings/test.local.yml"]})])
 
     def test_conflicts(self):
         (self.dir / "a.toml").write_text('[gitlab]\nhost = "one.example"\n')
@@ -77,9 +78,10 @@ class ProfilesTest(unittest.TestCase):
                 profiles.apply_profiles(Config(), profiles.resolve_profiles(wts, None, self.dir))
 
     def test_global_db_and_gitlab_kept(self):
-        cfg = Config(db=DbConfig(database_prefix="test_x", settings_files=["g.yml"]), gitlab_host="gitlab.example.test")
+        cfg = Config(db=parse_config({"db": {"database_prefix": "test_x", "settings_files": ["g.yml"]}}).db,
+                     gitlab_host="gitlab.example.test")
         merged, _, db_files = profiles.apply_profiles(cfg, profiles.resolve_profiles(["/w/rx_1"], None, self.dir))
-        self.assertEqual(db_files[0], (None, ["g.yml"]))
+        self.assertEqual(db_files[0], (None, {"settings_files": ["g.yml"]}))
         self.assertEqual(merged.gitlab_host, "gitlab.example.test")
 
     def test_invalid_profile(self):

@@ -11,6 +11,7 @@ import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from . import dbplugins
 from .config import DbConfig, SbxdError, _str_list, parse_db, parse_expose, parse_gitlab_table
 
 PROFILE_SECTIONS = {"mounts": {"ro", "rw"}, "links": {"exclude"}, "env": {"pass", "secrets"},
@@ -88,15 +89,23 @@ def resolve_profiles(worktrees, explicit, directory):
 
 
 def _db_key(db):
-    return {k: v for k, v in db.__dict__.items() if k != "settings_files"}
+    """プロファイルどうしで食い違ってはいけない部分（プラグインの、worktree ごとの項目は除く）。"""
+    per_worktree = dbplugins.get(db.plugin).PER_WORKTREE
+    return {**{k: v for k, v in db.__dict__.items() if k != "settings"},
+            "settings": {k: v for k, v in db.settings.items() if k not in per_worktree}}
+
+
+def _per_worktree(db):
+    """プラグインの、worktree ごとの項目（値があるものだけ）。"""
+    return {k: v for k in dbplugins.get(db.plugin).PER_WORKTREE if (v := db.settings.get(k))}
 
 
 def apply_profiles(config, applied):
-    """全体の設定に、プロファイルを合わせた設定と、(DB の設定ファイルを探す worktree か None, settings_files) の組を返す。"""
+    """全体の設定に、プロファイルを合わせた設定と、(DB のプラグインが worktree ごとに使う項目の worktree か None, その項目) の組を返す。"""
     merged = replace(config, ro=list(config.ro), rw=list(config.rw), link_exclude=list(config.link_exclude),
                      pass_env=list(config.pass_env), secret_env=list(config.secret_env),
                      expose_bins=list(config.expose_bins))
-    db_files = [(None, list(config.db.settings_files))] if config.db and config.db.settings_files else []
+    db_files = [(None, _per_worktree(config.db))] if config.db and _per_worktree(config.db) else []
     extra_rw = []
     for name, wt, p in applied:
         for attr, src in (("ro", p.ro), ("link_exclude", p.link_exclude), ("pass_env", p.pass_env),
@@ -110,10 +119,11 @@ def apply_profiles(config, applied):
             merged.gitlab_host, merged.gitlab_token_env = p.gitlab
         if p.db:
             if merged.db is None:
-                merged.db = replace(p.db, settings_files=[])
+                per = dbplugins.get(p.db.plugin).PER_WORKTREE
+                merged.db = replace(p.db, settings={k: v for k, v in p.db.settings.items() if k not in per})
             elif _db_key(merged.db) != _db_key(p.db):
                 raise SbxdError(f"プロファイル {name}: [db] の設定（接続先・スロット・ポート・DB 名）が、ほかの設定と食い違います")
-            if p.db.settings_files:
-                db_files.append((wt, list(p.db.settings_files)))
+            if _per_worktree(p.db):
+                db_files.append((wt, _per_worktree(p.db)))
     return merged, extra_rw, db_files
 

@@ -12,14 +12,12 @@ class SbxdError(Exception):
 
 @dataclass
 class DbConfig:
-    """ホストの PostgreSQL と Redis への接続（専用ロールとスロットの DB だけを通す）。"""
+    """ホストの PostgreSQL と Redis への接続（専用ロールだけを通す）と、DB の使い方のプラグイン。"""
     host: str = "host.docker.internal"     # 中継コンテナから見た、PostgreSQL と Redis の場所
     pg_port: int = 5432
     redis_port: int = 6379
-    database_prefix: str = "test_db"       # スロットの DB 名は、これに番号を付けたもの（test_db91 など）
-    slot_min: int = 91
-    slot_max: int = 99
-    settings_files: list = field(default_factory=list)   # db.user と db.password を、専用ロールに差し替える設定ファイル（worktree からの相対）
+    plugin: str = "pspe"                   # DB の使い方のプラグイン（dbplugins/）
+    settings: dict = field(default_factory=dict)   # [db] の、コアの項目以外（プラグインごとに解釈する）
 
 
 @dataclass
@@ -66,26 +64,22 @@ def _int(table, key, default, source, low=1, high=65535):
     return value
 
 
+DB_CORE_KEYS = {"host", "pg_port", "redis_port", "plugin"}
+
+
 def parse_db(table, source):
-    unknown = set(table) - {"host", "pg_port", "redis_port", "database_prefix", "slot_min", "slot_max", "settings_files"}
-    if unknown:
-        raise SbxdError(f"{source}: [db] の知らない項目です: {', '.join(sorted(unknown))}")
+    """[db]。コアの項目（host、pg_port、redis_port、plugin）以外は、プラグインが検証する。"""
     host = table.get("host", "host.docker.internal")
     if not (isinstance(host, str) and re.fullmatch(r"[A-Za-z0-9.-]+", host)):
         raise SbxdError(f"{source}: [db] host は、ホスト名にしてください")
-    prefix = table.get("database_prefix", "test_db")
-    if not (isinstance(prefix, str) and re.fullmatch(r"[a-z_][a-z0-9_]*", prefix)):
-        raise SbxdError(f"{source}: [db] database_prefix は、小文字・数字・アンダースコアにしてください")
-    db = DbConfig(host=host, pg_port=_int(table, "pg_port", 5432, source), redis_port=_int(table, "redis_port", 6379, source),
-                  database_prefix=prefix, slot_min=_int(table, "slot_min", 91, source, 1, 9999),
-                  slot_max=_int(table, "slot_max", 99, source, 1, 9999),
-                  settings_files=_str_list(table, "settings_files", source, "db"))
-    if db.slot_min > db.slot_max:
-        raise SbxdError(f"{source}: [db] slot_min は slot_max 以下にしてください")
-    for rel in db.settings_files:
-        if rel.startswith("/") or ".." in Path(rel).parts:
-            raise SbxdError(f"{source}: [db] settings_files は、worktree からの相対パスにしてください: {rel}")
-    return db
+    plugin_name = table.get("plugin")
+    if plugin_name is not None and not (isinstance(plugin_name, str) and plugin_name):
+        raise SbxdError(f"{source}: [db] plugin は、文字列にしてください")
+    from . import dbplugins                               # 循環 import を避ける（dbplugins が config を使う）
+    plugin = dbplugins.get(plugin_name)
+    return DbConfig(host=host, pg_port=_int(table, "pg_port", 5432, source), redis_port=_int(table, "redis_port", 6379, source),
+                    plugin=plugin_name or dbplugins.DEFAULT,
+                    settings=plugin.check_settings({k: v for k, v in table.items() if k not in DB_CORE_KEYS}, source))
 
 
 def parse_expose(table, source, keys=("bins",)):

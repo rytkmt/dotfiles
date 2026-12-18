@@ -11,7 +11,7 @@ from pathlib import Path
 from .build import ensure_image, image_tag
 from .config import SbxdError, load_config
 from .dockerargs import build_run_args, check_bind, expand, path_env, prepare_nested_mount_points
-from . import agents, beads, cleanup, clipboard, credentials, database, herdr, links, network, pick, profiles
+from . import agents, beads, cleanup, clipboard, credentials, database, dbplugins, herdr, links, network, pick, profiles
 from . import session as tmux_session
 from . import ruby
 from .ruby import cache_root, prepare
@@ -240,7 +240,7 @@ def run(args, environ=None, home=None):
         extra += beads.run_args(beads_dbs, worktrees) + beads.role_args()
     extra += expose_args(bins, home, warn)
     path_dirs.append(EXPOSED_DIR)
-    db_relay = db_user = db_password = targets = None
+    db_relay = db_user = db_password = db_plugin = db_state = None
     if config.db and worktrees:
         cred_path = database.credentials_path(environ, home)
         try:
@@ -249,27 +249,23 @@ def run(args, environ=None, home=None):
             if not args.dry_run:
                 raise
             db_user = "<専用ロール>"
-        targets = []
-        for wt, files in db_files:               # プロファイルの settings_files は、その worktree にだけ
-            for t in database.find_targets([wt] if wt else worktrees, files):
-                if t not in targets:
-                    targets.append(t)
-        slots = database.slot_dir(environ, home)
-        extra += database.sandbox_args(session, config.db, worktrees[0], slots)
-        extra += database.override_mount_args(run_dir, targets)
-        db_relay = database.relay_run_args(net.network, session, image, config.db, db_user, uid, gid)
+        db_plugin = dbplugins.get(config.db.plugin)
+        db_state = db_plugin.setup(config.db.settings, worktrees, db_files, environ, home)
+        extra += database.forwards_args(session)
+        extra += db_plugin.run_args(db_state, config.db.settings, worktrees, run_dir)
+        db_relay = database.relay_run_args(net.network, session, image, config.db, db_plugin.databases(config.db.settings),
+                                           db_user, uid, gid)
     mounted = [*worktrees, *(os.path.realpath(expand(p, home)) for p in (*config.ro, *config.rw))]
     link_args, excluded_links, skipped_links = links.link_mount_args(worktrees, config.link_exclude, mounted, home,
                                                                      extra_denied=links.home_relative(config.deny),
-                                                                     skip_targets=targets or [])
+                                                                     skip_targets=db_plugin.skip_targets(db_state) if db_plugin else [])
     extra += link_args
     if args.verbose or args.dry_run:
         summary = [f"プロファイル: {', '.join(f'{n}（{wt.name if wt else 'すべて'}）' for n, wt, _ in applied) or '(なし)'}",
                    f"書き込み可の worktree: {', '.join(worktrees)}",
                    f"見せるリンク先: {len(link_args) // 2} 件 / 除外したリンク: {', '.join(excluded_links) or '(なし)'}"]
-        if config.db:
-            summary.append(f"DB: 専用ロール、{config.db.database_prefix}{config.db.slot_min}〜{config.db.slot_max} と postgres、"
-                           f"差し替える設定ファイル: {len(targets or [])} 件")
+        if db_plugin:
+            summary.append(f"DB: 専用ロール、{db_plugin.summary(config.db.settings, db_state)}")
         if config.beads:
             summary.append(f"beads: {', '.join(beads_dbs) or '(DB なし)'}")
         if config.gitlab_host:
@@ -307,8 +303,7 @@ def run(args, environ=None, home=None):
         if ruby_default:
             ruby.write_default(run_dir, ruby_default)
         if db_relay:
-            database.slot_dir(environ, home).mkdir(parents=True, exist_ok=True)
-            database.write_overrides(run_dir, targets, db_user, db_password)
+            db_plugin.prepare(db_state, run_dir, db_user, db_password)
         prepare_nested_mount_points(docker_args)
         net_started = network.start(session, image, args.mode, allowlist, uid, gid, db_relay=db_relay)
         if config.clipboard:                     # クリップボードの中継（内部ネットワークのゲートウェイ IP だけで待ち受ける）
