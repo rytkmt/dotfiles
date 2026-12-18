@@ -15,6 +15,6 @@ case "$out" in *変更なし*) ;; *) echo "NG: 再ビルドされた" >&2; exit 
 echo "== 道具の確認（tag=$tag）"
 run() { docker run --rm --cap-drop ALL --security-opt no-new-privileges --read-only --user "$(id -u):$(id -g)" --tmpfs /tmp --env HOME=/tmp "$tag" "$@"; }
 if run sh -c 'command -v ruby' >/dev/null 2>&1; then echo "NG: Ruby 本体が入っている" >&2; exit 1; fi
-run sh -c 'for c in zsh tmux git glab nvim fzf jq rg psql python3 node kiro-cli rbenv; do command -v $c >/dev/null || { echo "NG: $c がない" >&2; exit 1; }; done'
-run sh -c 'node --version; kiro-cli --version; nvim --version | head -1; glab --version | head -1; fzf --version; ls /usr/share/mime/packages/freedesktop.org.xml'
+run sh -c 'for c in zsh tmux git psql python3 direnv kiro-cli rbenv ruby-build; do command -v $c >/dev/null || [ -x /opt/rbenv-src/plugins/ruby-build/bin/$c ] || { echo "NG: $c がない" >&2; exit 1; }; done'
+run sh -c 'kiro-cli --version'
 echo OK

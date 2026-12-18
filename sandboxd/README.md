@@ -255,7 +255,7 @@ sbx からの移行の記録として残しています。
 | 項目 | sbx | sbxd |
 | --- | --- | --- |
 | 隔離 | bwrap（Linux 専用） | Docker（Linux。Mac は Colima を前提） |
-| ツール | ホストの `~/.local/bin`、`~/.rbenv` などを見せる | イメージに入れる（zsh、tmux、git、glab、nvim、fzf、jq、ripgrep、psql、python3、direnv、Node、kiro-cli）。Ruby は別のキャッシュ |
+| ツール | ホストの `~/.local/bin`、`~/.rbenv` などを見せる | イメージに入れる。基盤は tmux、git、direnv、python3、kiro-cli、rbenv（zsh、psql も）。nvim、fzf、glab、jq、ripgrep、Node は、拡張の層（`[image] extra`。例は `examples/image/`）。Ruby は別のキャッシュ |
 | 外への通信 | ネットワークなし + unix ソケットの中継 | 内部ネットワーク + プロキシのコンテナ |
 | DB と Redis | 外側のプロセスが中継 | 中継のコンテナが `host.docker.internal` へ（ホスト側の設定が要る。[DB](#dbテスト用)） |
 | Kiro の認証 | ホストのものを共有（書き込み可） | 起動のたびに、ホストの認証の行だけを、sbxd 専用のファイルへコピーする（ホストのファイルには書かない） |
@@ -287,10 +287,11 @@ sbx からの移行の記録として残しています。
 ## 準備
 
 1. Docker が使えること（`docker` コマンドと、デーモン）。`docker` グループは、ホストの root と同じ強さの権限です。
-2. イメージ: 初回の起動で自動でビルドされます（数分）。この環境で使う道具は、基盤の `Dockerfile` ではなく、拡張に書きます（設定の `[image] extra`）。
+2. イメージ: 初回の起動で自動でビルドされます（数分）。基盤の `Dockerfile`（`sandboxd/docker/`）に入るのは、sbxd が前提にするものだけです（tmux、git、direnv、python3、kiro-cli、rbenv と ruby-build と、そのビルド依存。煙テストが使う zsh と postgresql-client も残してあります）。
+   nvim、Node、glab、fzf、jq、ripgrep、Rails の gem のビルド依存（libpq-dev など）といった、この環境で使う道具は、基盤ではなく拡張に書きます（設定の `[image] extra`）。そのまま使える例が、`sandboxd/examples/image/Dockerfile` です。ディレクトリごと写して、道具を足し引きして、`extra` にそのパスを書きます（例: `extra = ["~/my-sbxd/image"]`）。
    拡張の `Dockerfile` は、`ARG BASE` と `FROM ${BASE}` で始めます（`BASE` に、下の層のタグが渡ります。1行目に `# check=skip=InvalidDefaultArgInFrom` を書くと、既定値がないことの警告が出ません）。
    拡張の層のタグは、下の層のタグと拡張の中身のハッシュで決まるので、どちらかを変えると、次の起動で作り直されます。
-   手動なら `sbxd build`。`sandboxd/docker/` の中身を変えると、次の起動で作り直します（タグに入力のハッシュを含む）。kiro-cli と Node などの版は、`sandboxd/docker/Dockerfile` の `ARG` で固定しています。
+   手動なら `sbxd build`。`sandboxd/docker/` の中身を変えると、次の起動で作り直します（タグに入力のハッシュを含む）。kiro-cli の版は、`sandboxd/docker/Dockerfile` の `ARG` で固定しています（Node などの版は、拡張の `ARG`）。
 3. Ruby: 使う版を、`sbxd prepare 3.4.13` のように入れてください（ビルドに数分。外へ自由に通信します）。worktree の `.ruby-version` の版や、既定の版がキャッシュにないときは、起動時に、この案内を警告で出します（起動は止めません。その版の Ruby は、使えません）。
 4. Kiro: ホストでログインしていれば、作業は要りません（認証の行をコピーします）。ホストで未ログインなら、中で `kiro-cli login --use-device-flow` を実行します。
 5. agent `sandbox-d`: `~/.kiro/agents/sandbox-d.json`（dotfiles-private の生成物へのリンク。ansible の `dotfiles_private` ロールが作る）。
@@ -399,7 +400,7 @@ Kiro に要る通信先（`*.kiro.dev` のほかに、`q`、`cognito-identity`�
 
 ### kiro-cli の版を上げる
 
-1. `sandboxd/docker/Dockerfile` の `ARG KIRO_CLI_VERSION`（今は `2.33.1`）を、新しい版に書き換える。Node の版も、同じ場所の `ARG NODE_VERSION` です。
+1. `sandboxd/docker/Dockerfile` の `ARG KIRO_CLI_VERSION`（今は `2.33.1`）を、新しい版に書き換える。Node などの版は、拡張の `Dockerfile` の `ARG`（例は `sandboxd/examples/image/Dockerfile` の `ARG NODE_VERSION`）です。
 2. 次の `sbxd` の起動で、イメージが自動で作り直される（数分）。先に確かめたいときは、`sbxd build`。
 
 ### Ruby の版を足す

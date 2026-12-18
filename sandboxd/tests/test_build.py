@@ -146,10 +146,38 @@ class ExtrasTest(unittest.TestCase):
 class RealDockerfileTest(unittest.TestCase):
     def test_pinned_versions_and_no_ruby(self):
         text = (build.DOCKER_DIR / "Dockerfile").read_text()
-        for arg in ("KIRO_CLI_VERSION", "NODE_VERSION"):
+        self.assertRegex(text, r"ARG KIRO_CLI_VERSION=\d+\.\d+\.\d+")
+        self.assertNotIn("rbenv install", text)
+
+    def test_base_has_only_what_the_code_needs(self):
+        text = (build.DOCKER_DIR / "Dockerfile").read_text()
+        code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+        for needed in ("tmux", "git", "direnv", "python3", "cli.kiro.dev", "ruby-build", "build-essential"):
+            self.assertIn(needed, code)
+        for moved in ("NODE_VERSION", "NVIM_VERSION", "GLAB_VERSION", "FZF_VERSION", "ripgrep", "libpq-dev", "shared-mime-info"):
+            self.assertNotIn(moved, code)
+
+
+class ExampleImageTest(unittest.TestCase):
+    EXAMPLE = Path(build.__file__).resolve().parent / "examples" / "image"
+
+    def test_is_a_valid_extra_layer(self):
+        build.check_extras([str(self.EXAMPLE)])
+        lines = (self.EXAMPLE / "Dockerfile").read_text().splitlines()
+        self.assertEqual(lines[0], "# check=skip=InvalidDefaultArgInFrom")
+        self.assertIn("ARG BASE", lines)
+        self.assertIn("FROM ${BASE}", lines)
+
+    def test_pinned_versions_and_shared_mime_info(self):
+        text = (self.EXAMPLE / "Dockerfile").read_text()
+        for arg in ("NODE_VERSION", "NVIM_VERSION", "GLAB_VERSION", "FZF_VERSION"):
             self.assertRegex(text, rf"ARG {arg}=\d+\.\d+\.\d+")
         self.assertIn("shared-mime-info", text)
-        self.assertNotIn("rbenv install", text)
+
+    def test_tag_depends_on_base_and_example(self):
+        base_tag = build.image_tag()
+        self.assertTrue(build.image_tag(build.DOCKER_DIR, [str(self.EXAMPLE)]).startswith("sbxd:ext-"))
+        self.assertNotEqual(build.image_tag(build.DOCKER_DIR, [str(self.EXAMPLE)]), base_tag)
 
 
 if __name__ == "__main__":
