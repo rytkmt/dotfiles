@@ -348,6 +348,9 @@ bundle = "bind"                          # gem の置き場: bind（~/.cache/sbx
 [agent]
 name = "kiro"                            # コンテナの中で動かすエージェント
 # host_data = "~/Library/Application Support/kiro-cli"   # ホストの kiro-cli のデータ（Mac の場合）
+# kiro_agent = "sandbox-d"                               # kiro-cli chat --agent に渡す agent の名前（省略時の値）
+# ro = ["steering", "skills"]                            # ~/.kiro の中で、読み取り専用で見せるもの。なければ警告（省略時の値）
+# ro_optional = ["vendor_skills", "agents/sandbox-d.json", "settings/kiro_cli_theme.json"]   # 同じく見せる。なくても警告しない（省略時の値。agent の JSON は kiro_agent に従う。agent の JSON だけ、なければ警告）
 ```
 
 プロファイル（`[mounts] ro`、`rw`、`[links] exclude`、`[env]`、`[expose]`、`[gitlab]`、`[db]` が書ける）:
@@ -513,6 +516,7 @@ OS の起動の順番を、systemd の drop-in で、Docker のあとにして�
 
 - Kiro の認証: 起動のたびに、ホストの kiro-cli の `data.sqlite3` を読み取り専用で開き、認証の行（`auth_kv` と、`state` の IdC とプロファイルの行）だけを、`~/.local/share/sbxd/kiro-cli/data.sqlite3` へコピーします。会話の記録はコピーしません。ホストのファイルには書きません。
 - コンテナの `~/.kiro` は、sbxd 専用の `~/.local/share/sbxd/kiro` です。その上に、ホストの `steering`、`skills`、`vendor_skills`、`agents/sandbox-d.json`、`settings/kiro_cli_theme.json` の実体を、読み取り専用で重ねます。`settings/cli.json`、`mcp.json`、`hooks` は渡しません。
+- Kiro 用の `[agent]` の項目（どれも省略できる。省略時は、上に書いた値）: `host_data`（ホストの kiro-cli のデータの場所）、`kiro_agent`（`kiro-cli chat --agent` に渡す名前。既定は `sandbox-d`）、`ro`（`~/.kiro` の中で、読み取り専用で見せるもの。なければ警告。既定は `steering`、`skills`）、`ro_optional`（同じく見せる。なくても警告しない。既定は `vendor_skills`、`agents/<kiro_agent>.json`、`settings/kiro_cli_theme.json`。ただし agent の JSON だけは、なければ警告する）。`ro` と `ro_optional` は、`~/.kiro` からの相対パスで、`/` で始めることも `..` を含めることもできません。書くと、既定の一覧を置き換えます。
 - エージェントごとの処理は、`sandboxd/agents/` に閉じています。ほかのエージェント（Claude Code など）に対応するときは、次の関数を持つモジュールを足し、`sandboxd/agents/__init__.py` の `AGENTS` に登録して、設定で `[agent] name` を変えます。
 
 | 関数・値 | 役割 |
@@ -520,7 +524,7 @@ OS の起動の順番を、systemd の drop-in で、Docker のあとにして�
 | `check_settings(settings, source)` | 設定の `[agent]`（`name` 以外）の検証 |
 | `prepare(environ, home, settings, warn)` | 起動の前に、ホスト側で行う準備（置き場の作成、認証の取り込みなど） |
 | `run_args(environ, home, settings, warn)` | コンテナの docker run の引数（バインドなど） |
-| `command(extra_args)` | コンテナの中で、エージェントを起動するコマンド |
+| `command(settings, extra_args)` | コンテナの中で、エージェントを起動するコマンド |
 | `detect_state(screen)` | tmux の1つのペインの画面から、状態（idle / working / blocked / None）を判定する（herdr の状態表示） |
 | `HERDR_AGENT` | herdr に報告するときのエージェント名 |
 

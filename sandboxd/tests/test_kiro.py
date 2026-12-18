@@ -101,6 +101,34 @@ class KiroArgsTest(unittest.TestCase):
         for d in ("kiro-cli", "kiro"):
             self.assertTrue((root / d).is_dir(), d)
 
+    def test_explicit_defaults_are_the_same_as_omitted(self):
+        (self.home / ".kiro/agents/sandbox-d.json").write_text("{}")
+        explicit = {"kiro_agent": "sandbox-d", "ro": ["steering", "skills"],
+                    "ro_optional": ["vendor_skills", "agents/sandbox-d.json", "settings/kiro_cli_theme.json"]}
+        self.assertEqual(kiro.run_args(self.environ, self.home, explicit), kiro.run_args(self.environ, self.home, {}))
+        self.assertEqual(kiro.command(explicit, ["hi"]), kiro.command({}, ["hi"]))
+
+    def test_custom_agent_name_follows_the_agent_json(self):
+        (self.home / ".kiro/agents/other.json").write_text("{}")
+        settings = {"kiro_agent": "other"}
+        v = pairs(kiro.run_args(self.environ, self.home, settings, warn=self.warnings.append), "-v")
+        self.assertIn(f"{self.home}/.kiro/agents/other.json:{self.home}/.kiro/agents/other.json:ro", v)
+        self.assertEqual(self.warnings, [])
+        self.assertEqual(kiro.command(settings), ["kiro-cli", "chat", "--agent", "other"])
+
+    def test_custom_ro_replaces_the_defaults(self):
+        (self.home / ".kiro/prompts").mkdir()
+        settings = {"ro": ["prompts"], "ro_optional": ["nothing"]}
+        v = pairs(kiro.run_args(self.environ, self.home, settings, warn=self.warnings.append), "-v")
+        self.assertIn(f"{self.home}/.kiro/prompts:{self.home}/.kiro/prompts:ro", v)
+        self.assertFalse([x for x in v if x.endswith("/.kiro/steering:ro")])
+        self.assertEqual(self.warnings, [])                          # ro_optional のものは、なくても警告しない
+        os.rmdir(self.home / ".kiro/prompts")
+        kiro.run_args(self.environ, self.home, settings, warn=self.warnings.append)
+        self.assertTrue(any("prompts" in w for w in self.warnings))   # ro のものは、なければ警告する
+        kiro.prepare(self.environ, self.home, {"ro": ["settings"]})
+        self.assertTrue((self.home / ".local/share/sbxd/kiro/settings").is_dir())
+
 
 def make_host_db(path):
     """kiro-cli と同じスキーマの、ホストのデータ（認証、会話の記録あり）。"""
@@ -204,12 +232,25 @@ class AgentConfigTest(unittest.TestCase):
 
     def test_invalid(self):
         for bad in ({"agent": {"name": "nope"}}, {"agent": {"zzz": 1}}, {"agent": {"host_data": "rel"}},
-                    {"agent": {"name": 1}}, {"agent": 1}):
+                    {"agent": {"name": 1}}, {"agent": 1},
+                    {"agent": {"kiro_agent": ""}}, {"agent": {"kiro_agent": "a b"}}, {"agent": {"kiro_agent": "../x"}},
+                    {"agent": {"kiro_agent": 1}},
+                    {"agent": {"ro": "steering"}}, {"agent": {"ro": [""]}}, {"agent": {"ro": [1]}},
+                    {"agent": {"ro": ["/etc"]}}, {"agent": {"ro": ["../x"]}},
+                    {"agent": {"ro_optional": "x"}}, {"agent": {"ro_optional": ["a/../../b"]}}):
             with self.subTest(bad=bad), self.assertRaises(SbxdError):
                 parse_config(bad)
 
+    def test_new_settings(self):
+        c = parse_config({"agent": {"kiro_agent": "other", "ro": ["steering"], "ro_optional": ["agents/other.json"]}})
+        self.assertEqual(c.agent_settings, {"kiro_agent": "other", "ro": ["steering"], "ro_optional": ["agents/other.json"]})
+        self.assertEqual(kiro.ro_items(c.agent_settings), ("steering",))
+        self.assertEqual(kiro.ro_optional_items({"kiro_agent": "other"}),
+                         ("vendor_skills", "agents/other.json", "settings/kiro_cli_theme.json"))
+        self.assertEqual(kiro.ro_items({}), ("steering", "skills"))
+
     def test_command(self):
-        self.assertEqual(kiro.command(["hi"]), ["kiro-cli", "chat", "--agent", "sandbox-d", "hi"])
+        self.assertEqual(kiro.command({}, ["hi"]), ["kiro-cli", "chat", "--agent", "sandbox-d", "hi"])
 
 
 class HomeTest(unittest.TestCase):

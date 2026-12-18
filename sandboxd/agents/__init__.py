@@ -7,7 +7,7 @@ sbxd の残りの部分（ネットワーク、秘密、git、DB など）は、
 各モジュールが持つ関数:
     prepare(environ, home, settings, warn)    起動の前に、ホスト側で行う準備（置き場の作成、認証の取り込みなど）
     run_args(environ, home, settings, warn)   コンテナの docker run の引数（バインドなど）
-    command(extra_args)                       コンテナの中で、エージェントを起動するコマンド
+    command(settings, extra_args)             コンテナの中で、エージェントを起動するコマンド
     detect_state(screen)                      tmux の1つのペインの画面から、状態（idle / working / blocked / None）を判定する
     HERDR_AGENT                               herdr に報告するときのエージェント名
 settings は、設定ファイルの [agent] の内容（name 以外。モジュールごとに解釈する）。

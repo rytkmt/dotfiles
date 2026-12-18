@@ -279,7 +279,7 @@ def run(args, environ=None, home=None):
     else:
         if not tty and not args.dry_run:
             raise SbxdError("端末がありません（tmux を開けません）。コマンドを実行するだけなら、sbxd exec を使ってください")
-        command = tmux_session.tmux_command(agent.command(args.agent_args), window_name=agents_window_name(config.agent_name))
+        command = tmux_session.tmux_command(agent.command(config.agent_settings, args.agent_args), window_name=agents_window_name(config.agent_name))
     docker_args = build_run_args(worktrees, config, home, environ, uid, gid,
                                  image=image, command=command, extra=extra, tty=args.dry_run or tty, warn=warn)
     if args.dry_run:

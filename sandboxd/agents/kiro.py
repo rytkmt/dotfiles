@@ -9,8 +9,11 @@
 - コンテナの ~/.kiro は、sbxd 専用の ~/.local/share/sbxd/kiro を書き込み可で見せる（会話の記録、settings/cli.json
   のロックなど、Kiro が書くものは、ここに残る）。その上に、上の読み取り専用のものを重ねる。
 
-設定（[agent] の中。どれも省略できる）:
+設定（[agent] の中。どれも省略できる。~/.kiro の中の項目は、~/.kiro からの相対パス）:
     host_data = "~/.local/share/kiro-cli"   # ホストの kiro-cli のデータの場所（Mac は ~/Library/Application Support/kiro-cli）
+    kiro_agent = "sandbox-d"                # kiro-cli chat --agent に渡す agent の名前
+    ro = ["steering", "skills"]             # ~/.kiro の中で、読み取り専用で見せるもの（なければ警告する）
+    ro_optional = ["vendor_skills", "agents/<kiro_agent>.json", "settings/kiro_cli_theme.json"]   # 同じく見せる。なくても警告しない（agent の JSON だけ警告する）
 """
 import os
 import re
@@ -20,15 +23,25 @@ from pathlib import Path
 
 from ..config import SbxdError
 
-AGENT = "sandbox-d"
-RO_ITEMS = ("steering", "skills")                                 # なければ警告する
-RO_OPTIONAL = ("vendor_skills", f"agents/{AGENT}.json", "settings/kiro_cli_theme.json")
+DEFAULT_AGENT = "sandbox-d"
+DEFAULT_RO = ("steering", "skills")
 DB_NAME = "data.sqlite3"
 # コピーする行。auth_kv は全部（トークンとクライアント登録）、state は認証とプロファイルに関わるものだけ。
 STATE_KEYS = ("api.codewhisperer.profile", "auth.idc.region", "auth.idc.start-url")
 # sbxd 専用のファイルを初めて作るときに、行もコピーする表（スキーマの版の記録。ないと kiro-cli が作り直そうとする）
 SCHEMA_TABLES = ("migrations",)
-SETTINGS_KEYS = {"host_data"}
+SETTINGS_KEYS = {"host_data", "kiro_agent", "ro", "ro_optional"}
+
+
+def _check_relative_list(settings, key, source):
+    value = settings.get(key)
+    if value is None:
+        return
+    if not (isinstance(value, list) and all(isinstance(v, str) and v for v in value)):
+        raise SbxdError(f"{source}: [agent] {key} は、文字列のリストにしてください")
+    for v in value:
+        if v.startswith("/") or ".." in Path(v).parts:
+            raise SbxdError(f"{source}: [agent] {key} は、~/.kiro からの相対パスにしてください: {v}")
 
 
 def check_settings(settings, source="config"):
@@ -38,6 +51,27 @@ def check_settings(settings, source="config"):
     value = settings.get("host_data")
     if value is not None and not (isinstance(value, str) and value.startswith(("/", "~/"))):
         raise SbxdError(f"{source}: [agent] host_data は、/ か ~/ で始まるパスにしてください")
+    name = settings.get("kiro_agent")
+    if name is not None and not (isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name)):
+        raise SbxdError(f"{source}: [agent] kiro_agent は、英数字と _ . - の名前にしてください")
+    _check_relative_list(settings, "ro", source)
+    _check_relative_list(settings, "ro_optional", source)
+
+
+def kiro_agent(settings):
+    return settings.get("kiro_agent") or DEFAULT_AGENT
+
+
+def ro_items(settings):
+    """~/.kiro の中で、読み取り専用で見せるもの（なければ警告する）。"""
+    return tuple(settings["ro"]) if "ro" in settings else DEFAULT_RO
+
+
+def ro_optional_items(settings):
+    """~/.kiro の中で、読み取り専用で見せるもの（なくても警告しない。agent の JSON だけ警告する）。"""
+    if "ro_optional" in settings:
+        return tuple(settings["ro_optional"])
+    return ("vendor_skills", f"agents/{kiro_agent(settings)}.json", "settings/kiro_cli_theme.json")
 
 
 def default_host_data(home):
@@ -114,7 +148,7 @@ def prepare(environ, home, settings, warn=lambda msg: None):
     for d in (root / "kiro-cli", root / "kiro"):
         d.mkdir(mode=0o700, parents=True, exist_ok=True)
     # 重ねる先（マウントポイント）を、先に作っておく（docker に作らせると、ホストに root のものが残る）
-    for rel in (*RO_ITEMS, *RO_OPTIONAL):
+    for rel in (*ro_items(settings), *ro_optional_items(settings)):
         src = Path(home) / ".kiro" / rel
         if not src.exists():
             continue
@@ -135,19 +169,21 @@ def run_args(environ, home, settings, warn=lambda msg: None):
     root = data_root(environ, home)
     args = ["-v", f"{root / 'kiro-cli'}:{home / '.local/share/kiro-cli'}:rw",
             "-v", f"{root / 'kiro'}:{home / '.kiro'}:rw"]
-    for rel in (*RO_ITEMS, *RO_OPTIONAL):
+    agent = kiro_agent(settings)
+    required = ro_items(settings)
+    for rel in (*required, *ro_optional_items(settings)):
         src = home / ".kiro" / rel
         if src.exists():
             args += ["-v", f"{os.path.realpath(src)}:{src}:ro"]      # リンクは、実体を見せる
-        elif rel in RO_ITEMS:
+        elif rel in required:
             warn(f"~/.kiro/{rel} が見つかりません（Kiro に渡しません）")
-        elif rel.startswith("agents/"):
-            warn(f"~/.kiro/{rel} が見つかりません（sandbox-d の agent は、dotfiles-private から作ります）")
+        elif rel == f"agents/{agent}.json":
+            warn(f"~/.kiro/{rel} が見つかりません（{agent} の agent は、dotfiles-private から作ります）")
     return args
 
 
-def command(extra_args=()):
-    return ["kiro-cli", "chat", "--agent", AGENT, *extra_args]
+def command(settings, extra_args=()):
+    return ["kiro-cli", "chat", "--agent", kiro_agent(settings), *extra_args]
 
 
 # ---- 画面からの状態の判定（herdr への状態表示に使う。sbx の detect_kiro_state の複製） ----
