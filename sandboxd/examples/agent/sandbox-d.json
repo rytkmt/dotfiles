@@ -1,0 +1,77 @@
+{
+  "name": "sandbox-d",
+  "description": "sbxd のコンテナの中で動かすエージェントの、最小の設定の例。読み取りは自動で承認し、書き込みは作業用の場所だけ、秘密の読み取りと危険な git の操作は拒否する。それ以外のコマンドは、承認を求める。",
+  "tools": [
+    "read",
+    "write",
+    "shell",
+    "grep",
+    "glob",
+    "code"
+  ],
+  "allowedTools": [
+    "read",
+    "grep",
+    "glob",
+    "code"
+  ],
+  "toolsSettings": {
+    "read": {
+      "deniedPaths": [
+        "/run/sbxd/**",
+        "/proc/*/environ",
+        "**/.env",
+        "**/.env.local",
+        "**/.env.*.local",
+        "**/.env.test*",
+        "**/.env.development*",
+        "**/.env.production*",
+        "**/.env.staging*",
+        "**/*.pem",
+        "**/*.key",
+        "**/id_rsa*"
+      ]
+    },
+    "write": {
+      "allowedPaths": [
+        "~/workspace/**",
+        "/tmp/**"
+      ],
+      "deniedPaths": [
+        "**/.env",
+        "**/.env.local",
+        "**/.env.*.local",
+        "**/.env.test*",
+        "**/.env.development*",
+        "**/.env.production*",
+        "**/.env.staging*",
+        "**/secrets/**",
+        "**/*.pem",
+        "**/*.key",
+        "**/credentials*",
+        "**/id_rsa*"
+      ]
+    },
+    "shell": {
+      "autoAllowReadonly": true,
+      "deniedCommands": [
+        "^.*\\bgit push\\b.*\\s(?:-f|--force\\S*|-d|--delete|--mirror|--prune|\\+\\S+|:\\S+)(?:\\s.*)?.*$",
+        "^.*\\bgit push\\b.*[ \\t:/](?:develop|main|master|staging|production)(?:[ \\t]|$).*$",
+        "^.*\\bgit (?:filter-branch|filter-repo|reflog expire|update-ref -d|remote (?:add|set-url|remove|rm|rename))\\b.*$",
+        "^.*\\bgit config\\b.*[ \\t](?:--global|--system|--file|-f|--blob|--unset\\S*|--add|--replace-all|--rename-section|--remove-section|--edit|-e)(?:[ \\t=]|$).*$",
+        "^.*\\bgit config(?:[ \\t]+--(?:local|worktree|bool|int|path|type=\\S+))*[ \\t]+[A-Za-z][\\w.-]*\\.[\\w.-]+[ \\t]+\\S.*$",
+        "^.*\\bfind\\b.*\\s-(?:exec|execdir|ok|okdir)\\b.*$",
+        "^.*\\brm\\s+-[a-zA-Z]*[rR][a-zA-Z]*\\s+(?:/|~|\\$HOME|\\.|\\.\\.|\\*)(?:\\s|$).*$",
+        "^[ \\t]*sudo\\b.*$",
+        "^.*\\bprintenv.*$",
+        "^(?:.*[;&|(`])?[ \\t]*env(?:[ \\t]+-[-A-Za-z0-9]+)*[ \\t]*(?:[|>].*)?$",
+        "^(?:.*[;&|(`])?[ \\t]*(?:export|declare|typeset)(?:[ \\t]+-[A-Za-z]+)*[ \\t]*(?:[|>].*)?$",
+        "^(?:.*[;&|(`])?[ \\t]*set[ \\t]*(?:[|>].*)?$",
+        "^.*\\$\\{?(?:GITLAB_TOKEN|PGPASSWORD|[A-Z_]*(?:SECRET|PASSWORD|TOKEN)[A-Z_]*)\\b.*$",
+        "^.*/run/sbxd(?:/.*)?$",
+        "^(?:.*[;&|(`])?[ \\t]*(?:env[ \\t]+)?(?:[A-Za-z_][A-Za-z0-9_]*=\\S*[ \\t]+)*(?:\\S*/)?tmux(?:[ \\t].*)?$",
+        "^.*/proc/(?:self|[0-9]+)/environ.*$"
+      ]
+    }
+  }
+}
