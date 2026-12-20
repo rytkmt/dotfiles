@@ -19,8 +19,9 @@
 | OS のパッケージ、CLI（`gh`、`yq`、`eza`、`glab` など）、シンボリックリンク、clone | **ansible**（`ansible/roles/`）。CLI は `~/.local/bin`、`~/.cargo/bin` などに入る |
 | グローバルの言語のバージョン（go / deno / node / python） | **mise**（`mise/config.toml`）。CLI は mise に入れない（`npm:` のパッケージは node に紐づくため、現状は mise に置いている） |
 | lua / luarocks / markitdown | pixi（`pixi/pixi-global.toml`）。プロジェクト側の Ruby は rbenv |
+| サンドボックス `sbxd` | 別リポジトリ（`~/git/sbxd`。ansible の `sbxd` ロールが clone し、`~/.local/bin/sbxd` にリンクを作る）。環境ごとの設定は dotfiles-private の `sandboxd/` |
 
-CLI を mise に入れない理由: サンドボックス `sbxd` の中では、ホームのツール置き場（mise の置き場を含む）は見えない。使う道具はイメージ（`sandboxd/docker/Dockerfile`）に入れ、ホストのコマンドを使うときは、設定の `[expose] bins` で、ファイル単位で明示的に見せる。ファイル単位で見せられる `~/.local/bin` などに置くほうが扱いやすい。
+CLI を mise に入れない理由: サンドボックス `sbxd` の中では、ホームのツール置き場（mise の置き場を含む）は見えない。使う道具はイメージ（sbxd の `[image] extra` の拡張）に入れ、ホストのコマンドを使うときは、設定の `[expose] bins` で、ファイル単位で明示的に見せる。ファイル単位で見せられる `~/.local/bin` などに置くほうが扱いやすい。
 
 ### OS の違いの吸収
 

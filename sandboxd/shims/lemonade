@@ -1,3 +1,0 @@
-#!/bin/sh
-# sbxd の置き換え: コンテナの中の lemonade。copy [TEXT] と paste だけを、sbxd-clipboard（ホストの sbxd の中継）に頼む。
-exec "$(dirname "$0")/sbxd-clipboard" --prog lemonade "$@"

@@ -1,0 +1,39 @@
+- name: Check sbxd exists
+  ansible.builtin.stat:
+    path: "{{ sbxd_dir }}"
+  register: sbxd_stat
+
+# private リポジトリのため SSH 鍵が必要。clone に失敗しても他のロールは止めない
+- name: Clone sbxd
+  ansible.builtin.git:
+    repo: "{{ sbxd_repo }}"
+    dest: "{{ sbxd_dir }}"
+    update: false
+    accept_hostkey: true
+  when: not sbxd_stat.stat.exists
+  register: sbxd_clone
+  ignore_errors: true
+
+- name: Warn if sbxd clone failed
+  ansible.builtin.debug:
+    msg: "sbxd clone failed. Please clone manually: git clone {{ sbxd_repo }} {{ sbxd_dir }}"
+  when: sbxd_clone is failed
+
+- name: Check sbxd launcher exists
+  ansible.builtin.stat:
+    path: "{{ sbxd_dir }}/bin/sbxd"
+  register: sbxd_bin
+
+- name: Ensure ~/.local/bin exists
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.local/bin"
+    state: directory
+    mode: '0755'
+
+- name: Link sbxd into ~/.local/bin
+  ansible.builtin.file:
+    src: "{{ sbxd_dir }}/bin/sbxd"
+    dest: "{{ ansible_env.HOME }}/.local/bin/sbxd"
+    state: link
+    force: true
+  when: sbxd_bin.stat.exists

@@ -1,16 +1,8 @@
-# 誤検知の除外。どちらも、秘密情報ではない。
+# 誤検知の除外。秘密情報ではない。
 #  - how_to_setting.md の「Password: <TOKEN>」は、説明文のプレースホルダー。
-#  - sandboxd/tests の smoke_db.sh と test_database.py は、
-#    テスト用のダミーの値や、設定ファイルから password の行を取り出す sed のパターンを含む。
-#    対象は、これらのファイルの、password を含む行だけ。
 filter = '''
-(
-  filter.matchesAny(attributes["path"], [`(^|/)how_to_setting\.md$`]) &&
-  filter.containsAny(finding["line"], ["Password: <TOKEN>", "Password: トークン値"])
-) || (
-  filter.matchesAny(attributes["path"], [`^sandboxd/tests/(smoke_db\.sh|test_database\.py)$`]) &&
-  filter.containsAny(finding["line"], ["password", "Password"])
-)
+filter.matchesAny(attributes["path"], [`(^|/)how_to_setting\.md$`]) &&
+filter.containsAny(finding["line"], ["Password: <TOKEN>", "Password: トークン値"])
 '''
 
 [extend]

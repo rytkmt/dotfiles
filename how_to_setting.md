@@ -130,6 +130,7 @@ ansibleが自動化する内容（`site.yml` のロールごと）：
 - **[ansible] common** - OS のパッケージ。Debian は apt、macOS は Homebrew（cask のフォントを含む）。Debian は fzf を公式のバイナリで最低バージョン以上にする
 - **[ansible] betterleaks / marksman** - OS とアーキテクチャに合うリリースのバイナリを `~/.local/bin` に取得（betterleaks は sha256 で検証）
 - **[ansible] dotfiles / dotfiles_private / notes** - シンボリックリンクと、リポジトリの clone（private は SSH 鍵が要る。clone に失敗しても他のロールは止まらない）
+- **[ansible] sbxd** - サンドボックス sbxd のリポジトリ（`~/git/sbxd`）の clone と、`~/.local/bin/sbxd` のリンク（private のため SSH 鍵が要る。clone に失敗しても他のロールは止まらない）
 - **[ansible] sandbox_db** - sbxd のテスト用の PostgreSQL ロール（**Linux のみ**）
 - **[ansible] mise** - mise 本体と `mise/config.toml`（グローバルの言語のバージョン: go / deno / node / python と、npm のグローバルパッケージ）
 - **[ansible] pixi** - pixi 本体と `pixi-global.toml`（lua / luarocks / markitdown）、neovim 用の Python の仮想環境、`mmv`、luarocks のパッケージ
@@ -187,7 +188,7 @@ docker info    # 接続できることを確かめる
 
 VM のリソース（CPU、メモリ、ディスク）の既定値では、sbxd のイメージのビルドや rspec の実行に足りない可能性がある。足りなければ、`colima start --cpu 4 --memory 8 --disk 60` のように指定する（`--vm-type vz --mount-type virtiofs` が、Apple Silicon では、速い）。設定は `~/.colima/default/colima.yaml` に残る。
 
-sbxd を Mac で動かすために、確認が済んでいない項目は、`sandboxd/README.md` の「Mac で確認する項目」を参照（DB の中継とクリップボードの中継など）。Linux の Docker は、ansible では入れていない（apt の docker-ce などを、手動で入れる）。
+sbxd を Mac で動かすために、確認が済んでいない項目は、`~/git/sbxd/README.md` の「Mac で確認する項目」を参照（DB の中継とクリップボードの中継など）。Linux の Docker は、ansible では入れていない（apt の docker-ce などを、手動で入れる）。
 
 ---
 

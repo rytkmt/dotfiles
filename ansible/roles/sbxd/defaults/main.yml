@@ -1,0 +1,2 @@
+sbxd_repo: "git@github.com:rytkmt/sbxd.git"
+sbxd_dir: "{{ ansible_env.HOME }}/git/sbxd"

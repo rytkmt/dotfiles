@@ -1,4 +1,0 @@
-#!/bin/sh
-# sbxd の置き換え: コンテナの中の clippaste。ホストのクリップボードの内容を、標準出力に出す（sbxd-clipboard に頼む）。
-[ $# -eq 0 ] || { echo "sbxd の中の clippaste は、引数を取りません" >&2; exit 2; }
-exec "$(dirname "$0")/sbxd-clipboard" --prog clippaste paste

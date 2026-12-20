@@ -6,6 +6,7 @@
     - dotfiles
     - dotfiles_private
     - notes
+    - sbxd
     # sbxd のテスト用の PostgreSQL のロール。Linux のみ（runuser と apt の PostgreSQL が前提。Mac の手順はまだない）
     - role: sandbox_db
       when: ansible_system == 'Linux'
