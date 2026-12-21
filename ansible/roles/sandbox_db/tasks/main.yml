@@ -121,7 +121,7 @@
     # sbxd は、スロットの DB を作るために、postgres DB に接続できる必要がある。PostgreSQL 14 の既定では、全ロールが
     # public スキーマに関数などを作れるため、そこに仕込まれたものを、ホスト側のスーパーユーザーのセッション
     # （pspe の DB 再構築など）が実行するおそれがある。postgres DB は通常、何も置かないので、塞いでも影響がない。
-    # （他の DB には、sbxd の中継（sandboxd/relay_out.py）が、そもそも接続させない。）
+    # （他の DB には、sbxd の中継（~/git/sbxd の sandboxd/relay_out.py）が、そもそも接続させない。）
     - name: Revoke CREATE on the public schema of the postgres database from PUBLIC
       become: true
       ansible.builtin.command: >-
