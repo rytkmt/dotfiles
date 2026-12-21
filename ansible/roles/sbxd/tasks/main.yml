@@ -24,6 +24,11 @@
     path: "{{ sbxd_dir }}/bin/sbxd"
   register: sbxd_bin
 
+- name: Warn if sbxd exists but has no launcher
+  ansible.builtin.debug:
+    msg: "{{ sbxd_dir }} exists but {{ sbxd_dir }}/bin/sbxd is missing. Check that it is a clone of {{ sbxd_repo }} (an empty or unrelated directory is not replaced)."
+  when: sbxd_stat.stat.exists and not sbxd_bin.stat.exists
+
 - name: Ensure ~/.local/bin exists
   ansible.builtin.file:
     path: "{{ ansible_env.HOME }}/.local/bin"
