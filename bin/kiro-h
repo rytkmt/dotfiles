@@ -151,8 +151,16 @@ fi
 cwd="$(jq -r '.cwd' "$SESSIONS_DIR/$session_id.json" 2>/dev/null)"
 
 if [ -z "$cwd" ] || [ ! -d "$cwd" ]; then
-  echo "kiro-h: cwd が見つかりません: ${cwd:-（空）}" >&2
-  exit 1
+  # マージ済みで worktree を消した等で、当時のディレクトリがない場合は、
+  # 確認のうえ、kiro-h を実行したカレントディレクトリで再開する。
+  echo "kiro-h: 当時の cwd が存在しません: ${cwd:-（空）}" >&2
+  printf 'kiro-h: %s で再開しますか? [y/N] ' "$PWD" >&2
+  answer=""
+  read -r answer </dev/tty || true
+  case "$answer" in
+    y | Y | yes | YES) cwd="$PWD" ;;
+    *) exit 1 ;;
+  esac
 fi
 
 echo "resume: $session_id"
