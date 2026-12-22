@@ -56,6 +56,8 @@
     GOBIN: "{{ ansible_env.HOME }}/.local/bin"
   loop:
     - { pkg: "github.com/itchyny/mmv/cmd/mmv@latest", bin: mmv }
+    - { pkg: "github.com/x-motemen/ghq@latest", bin: ghq }
+    - { pkg: "github.com/k1LoW/git-wt@latest", bin: git-wt }
 
 # Lua: luarocks packages
 # ビルドの依存（readline）は、OS ごとに、tasks/debian.yml と tasks/darwin.yml に分ける
