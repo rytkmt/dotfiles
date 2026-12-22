@@ -77,6 +77,8 @@ touch ~/.zprofile.local
 export REPOS=$HOME/workspace:$HOME/git
 ```
 
+`REPOS` は、`^G`（リポジトリの検索と移動）と `sbxd` の worktree の選択が使う（ghq の入れ子のリポジトリと、各リポジトリの `.wt/*` も候補に出る）。
+
 元の `.profile` がある場合は必要な内容を転記する。
 
 > **注意:** `XDG_CONFIG_HOME` は設定しない（デフォルトの `~/.config` を使用）。dotfiles内の設定は ansible の symlink で `~/.config/` 配下に配置される。
@@ -88,6 +90,17 @@ export REPOS=$HOME/workspace:$HOME/git
 ```
 [include]
   path = ~/git/dotfiles/.gitconfig
+```
+
+ghq の私用のルート（`~/git`。プライマリ）と、git-wt の共通の設定（`.wt` に worktree を作る、共通の設定ファイルのコピー、`direnv allow`）は、dotfiles の `.gitconfig` に書いてある。`~/.gitconfig` には、`[ghq] root` を書かない（書くと、プライマリのルートが変わる）。
+
+### [手動] ~/.gitconfig.local の作成（仕事用の設定）
+
+仕事用の ghq のルートと、プロジェクトごとの git-wt の設定（`wt.copy`）は、公開リポジトリに社内の情報を置かないよう、dev_settings に置いてある。dotfiles の `.gitconfig` が `~/.gitconfig.local` を include するので、そこから、さらに dev_settings のファイルを include する（include は入れ子にできる。ファイルがなければ、git は黙って無視する）。
+
+```
+[include]
+  path = ~/git/dev_settings/git/work.gitconfig
 ```
 
 仕事などで同じアカウントで色々なgitプロジェクトを扱う場合：
@@ -133,7 +146,7 @@ ansibleが自動化する内容（`site.yml` のロールごと）：
 - **[ansible] sbxd** - サンドボックス sbxd のリポジトリ（`~/git/sbxd`）の clone と、`~/.local/bin/sbxd` のリンク（private のため SSH 鍵が要る。clone に失敗しても他のロールは止まらない）
 - **[ansible] sandbox_db** - sbxd のテスト用の PostgreSQL ロール（**Linux のみ**）
 - **[ansible] mise** - mise 本体と `mise/config.toml`（グローバルの言語のバージョン: go / deno / node / python と、npm のグローバルパッケージ）
-- **[ansible] pixi** - pixi 本体と `pixi-global.toml`（lua / luarocks / markitdown）、neovim 用の Python の仮想環境、`mmv`、luarocks のパッケージ
+- **[ansible] pixi** - pixi 本体と `pixi-global.toml`（lua / luarocks / markitdown）、neovim 用の Python の仮想環境、`mmv`、`ghq`、`git-wt`、luarocks のパッケージ
 - **[ansible] herdr** - herdr 本体。WSL のときだけ、`wsl-notify` のプラグインをリンク
 - **[ansible] ai_tools** - gh / jq / graphviz / yq / glab、Claude Code、Kiro CLI、codebase-memory-mcp、beads（bd）、slotlock（v0.5.0）、pipgre、Kiro のスキル（vendored）
 - **[ansible] neovim** - Debian は master をソースからビルドして `/usr/local` に、macOS は Homebrew の stable
@@ -189,6 +202,20 @@ docker info    # 接続できることを確かめる
 VM のリソース（CPU、メモリ、ディスク）の既定値では、sbxd のイメージのビルドや rspec の実行に足りない可能性がある。足りなければ、`colima start --cpu 4 --memory 8 --disk 60` のように指定する（`--vm-type vz --mount-type virtiofs` が、Apple Silicon では、速い）。設定は `~/.colima/default/colima.yaml` に残る。
 
 sbxd を Mac で動かすために、確認が済んでいない項目は、`~/git/sbxd/README.md` の「Mac で確認する項目」を参照（DB の中継とクリップボードの中継など）。Linux の Docker は、ansible では入れていない（apt の docker-ce などを、手動で入れる）。
+
+### ghq と git-wt の使い方
+
+```shell
+ghq get <URL>                                            # 私用（github.com など）は ~/git、仕事用は ~/workspace に、<host>/<owner>/<repo> の入れ子で clone
+ghq list -p                                              # clone 済みのリポジトリのパス
+git wtab <branch> [<base>]                               # 新規ブランチと worktree（<repo>/.wt/<branch>）を作る。<base> は origin のブランチ
+git wtb <branch>                                         # 既存ブランチの worktree を作る
+git wt <branch>                                          # worktree に移動する（なければ作る）
+git wt -d <branch>                                       # worktree とブランチを消す（未コミットの変更があれば消さない）
+git wtgc                                                 # マージ済みで origin から消えたものの掃除（-A で実行）
+```
+
+`^G` で、リポジトリと worktree を検索して移動する。worktree にコピーする設定ファイルは、main に実体で置く（`README.md` の「リポジトリと worktree の置き場」を参照）。
 
 ---
 

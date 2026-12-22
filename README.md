@@ -19,6 +19,7 @@
 | OS のパッケージ、CLI（`gh`、`yq`、`eza`、`glab` など）、シンボリックリンク、clone | **ansible**（`ansible/roles/`）。CLI は `~/.local/bin`、`~/.cargo/bin` などに入る |
 | グローバルの言語のバージョン（go / deno / node / python） | **mise**（`mise/config.toml`）。CLI は mise に入れない（`npm:` のパッケージは node に紐づくため、現状は mise に置いている） |
 | lua / luarocks / markitdown | pixi（`pixi/pixi-global.toml`）。プロジェクト側の Ruby は rbenv |
+| `ghq`、`git-wt`（リポジトリと worktree の管理） | ansible の `pixi` ロールが、mise の go で `go install` し、`~/.local/bin` に入れる（`mmv` と同じ） |
 | サンドボックス `sbxd` | 別リポジトリ（`~/git/sbxd`。ansible の `sbxd` ロールが clone し、`~/.local/bin/sbxd` にリンクを作る）。環境ごとの設定は dotfiles-private の `sandboxd/` |
 
 CLI を mise に入れない理由: サンドボックス `sbxd` の中では、ホームのツール置き場（mise の置き場を含む）は見えない。使う道具はイメージ（sbxd の `[image] extra` の拡張）に入れ、ホストのコマンドを使うときは、設定の `[expose] bins` で、ファイル単位で明示的に見せる。ファイル単位で見せられる `~/.local/bin` などに置くほうが扱いやすい。
@@ -31,6 +32,14 @@ CLI を mise に入れない理由: サンドボックス `sbxd` の中では、
 - **道具があるかどうか**の違いは、OS ではなく `command -v` で判定し、`bin/` のラッパーにまとめる（`clipcopy`、`clippaste`、`open-url`、`zo-preview`）。`.gitconfig` や nvim は `.zshrc` を読まないので、シェルの設定ファイルでは吸収できない。
 - 共通のコードに、GNU 専用のものを書かない。macOS は BSD の `ls` と `sed`、bash 3.2。避けるもの: `ls --color`、`tac`、`sed -i`（引数なし）、`declare -A`、`readarray`。
 - ユーザー名やホームのパスを直書きしない（`$HOME` を使う）。
+
+### リポジトリと worktree の置き場
+
+- **clone は ghq**。私用は `~/git`（`github.com` など。プライマリのルート）、仕事用は `~/workspace` に、`<root>/<host>/<owner>/<repo>` の入れ子で作られる。私用のルートは `.gitconfig` の `[ghq] root`。仕事用のルート（URL ごとの `root`。HTTPS と SSH は URL が別なので、両方に書く）は、公開リポジトリに社内の情報を置かないよう、`~/.gitconfig.local`（マシンのローカル）から include する別のファイルに書く。`~/.gitconfig` に `[ghq] root` を書かない（先に書いたものがプライマリになる）。
+- 既存の clone は、移行前のフラットな配置のまま動かさない。`^G`（`fzf-src`）は、フラットな配置、ghq の入れ子、各リポジトリの `.wt/*` を、まとめて候補にする。
+- **worktree は git-wt**。`<repo>/.wt/<branch>` に作る（`.wt` は ghq の一覧に出ない）。`git wtab` / `git wtb` は、git-wt の薄いラッパー（作成したパスを標準出力の最終行に出す）。作成後の、gitignore 済みの設定ファイルのコピー（`[wt] copy`）と `direnv allow`（`[wt] hook`）は、`.gitconfig` に宣言する。共通のものは `.gitconfig`、プロジェクト固有のものは、`~/.gitconfig.local` から include する別のファイルに、`includeIf "gitdir:**/<repo>/"` で書く（`wt.copy` は、すべての層の値が足し合わされる）。自作の `init-worktree` と `.worktreeinclude` は、廃止した。
+- worktree にコピーする設定ファイルは、main に**実体**（シンボリックリンクではない）で置く。リンクだと、Linux の git-wt は、リンク先の中身をコピーし、macOS は、リンクのまま複製する可能性があって、OS で結果が変わる。
+- 機密（`production` / `staging` を含むもの）の保護は、置き方（リンクかコピーか）に頼らず、`sbxd` が worktree の中の実ファイルを隠すことで行う（`~/git/sbxd/README.md`）。`sbxd` のプロファイルは、worktree の属するリポジトリの名前で選ばれる。
 
 ### 採用しなかったもの
 
