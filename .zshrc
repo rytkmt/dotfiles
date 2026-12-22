@@ -142,27 +142,61 @@ if [[ $(command -v fzf) ]]; then
   zle -N fzf-find-cd
   bindkey '^X' fzf-find-cd
 
+  ## gitリポジトリの候補を、REPOS のルートからの相対パスで出す
+  ##   - REPOS の各ルート直下のディレクトリとシンボリックリンク（ghq を使わない従来の配置）
+  ##   - ghq list -p のリポジトリ（host/owner/repo の入れ子。host などの中間ディレクトリは出さない）
+  ##   - 各リポジトリの .wt/*（git-wt の worktree）
+  function fzf-src-candidates () {
+    local -a roots repos flat keep wts all
+    local r p g w skip out
+    roots=("${(s/:/)REPOS}")
+    if (( $+commands[ghq] )); then
+      repos=("${(@f)$(ghq list -p 2>/dev/null)}")
+      repos=(${repos:#})
+    fi
+    for r in $roots; do
+      flat+=($r/*(N/) $r/*(N@))
+    done
+    for p in $flat; do
+      skip=0
+      if (( ! ${repos[(Ie)$p]} )); then
+        for g in $repos; do
+          [[ $g == "$p"/* ]] && { skip=1; break; }
+        done
+      fi
+      (( skip )) || keep+=($p)
+    done
+    all=($repos $keep)
+    for p in $all; do
+      for w in $p/.wt/*(N/); do
+        wts+=($w)
+      done
+    done
+    all+=($wts)
+    for p in $all; do
+      out=$p
+      for r in $roots; do
+        [[ $p == "$r"/* ]] && { out=${p#"$r"/}; break; }
+      done
+      print -r -- $out
+    done | awk '!seen[$0]++'
+  }
+
   ## gitリポジトリ検索・移動
   function fzf-src () {
-    dir_array=("${(s/:/)REPOS}")
-    local command=""
-    local sed_command=""
-    if [ -n "$dir_array" ]; then
-      for dir in "${dir_array[@]}"; do
-        command+="find ${dir} -maxdepth 1 -mindepth 1 -type d -print;"
-        command+="find ${dir} -maxdepth 1 -mindepth 1 -type l -print;"
-        sed_command+="s|^${dir}/||;"
-      done
-    fi
-    local selected_dir=$(eval $command | sed "$sed_command" | fzf --reverse)
-    if [ -n "$selected_dir" ]; then
-      for dir in "${dir_array[@]}"; do
-        if [ -e "${dir}/${selected_dir}" ]; then
-          BUFFER="cd ${dir}/${selected_dir}"
-          zle accept-line
-          return
-        fi
-      done
+    local selected=$(fzf-src-candidates | fzf --reverse)
+    [ -z "$selected" ] && return
+    local dir full
+    for dir in "${(s/:/)REPOS}"; do
+      if [ -e "${dir}/${selected}" ]; then
+        full="${dir}/${selected}"
+        break
+      fi
+    done
+    [ -z "$full" ] && [ -e "$selected" ] && full=$selected
+    if [ -n "$full" ]; then
+      BUFFER="cd ${(q)full}"
+      zle accept-line
     fi
   }
   zle -N fzf-src
