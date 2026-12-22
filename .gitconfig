@@ -268,37 +268,39 @@
   cp = cherry-pick
   cpa = cherry-pick --abort
   cpc = cherry-pick --continue
+  # worktree は git-wt（<repo>/.wt/<branch>）に作る。作成したパスを標準出力の最終行に出す（gwtab / gwtb と、steering・skills がこれを読む）
+  # 作成後の処理（gitignore 済みの設定ファイルのコピー、direnv allow）は、[wt] の copy と hook が行う
   wtab = "!f() { \
     if [ $# -lt 1 ]; then \
-      echo 'usage: git gwtab <branch-name> [base-branch]' >&2; \
+      echo 'usage: git wtab <branch-name> [base-branch]' >&2; \
       return 1; \
     fi; \
-    dir=$(basename \"$(git rev-parse --show-toplevel)\"); \
-    wt_path=\"../${dir}__${1}\"; \
+    if git show-ref --verify --quiet \"refs/heads/$1\"; then \
+      echo \"error: branch '$1' already exists (use git wtb)\" >&2; \
+      return 1; \
+    fi; \
     if [ -n \"${2:-}\" ]; then \
-      git fetch -q origin && git worktree add -q -b \"$1\" \"$wt_path\" --no-track \"origin/$2\"; \
+      git fetch -q origin || return 1; \
+      out=$(git wt --nocd \"$1\" \"origin/$2\") || return 1; \
+      wt_path=$(echo \"$out\" | tail -n 1); \
+      git -C \"$wt_path\" branch --unset-upstream \"$1\" >/dev/null 2>&1; \
     else \
-      git worktree add -q -b \"$1\" \"$wt_path\"; \
-    fi && \
-    git -C \"$wt_path\" init-worktree >/dev/null && \
-    { [ -e \"$wt_path/.envrc\" ] && command -v direnv >/dev/null 2>&1 && direnv allow \"$wt_path\" || true; } && \
+      out=$(git wt --nocd \"$1\") || return 1; \
+      wt_path=$(echo \"$out\" | tail -n 1); \
+    fi; \
     echo \"$wt_path\"; \
   }; f"
   wtb = "!f() { \
     if [ $# -lt 1 ]; then \
-      echo 'usage: git gwtb <branch-name>' >&2; \
+      echo 'usage: git wtb <branch-name>' >&2; \
       return 1; \
     fi; \
-    dir=$(basename \"$(git rev-parse --show-toplevel)\"); \
-    wt_path=\"../${dir}__${1}\"; \
     git fetch -q origin || return 1; \
     if git show-ref --verify --quiet \"refs/heads/$1\"; then \
       git branch -f \"$1\" \"origin/$1\" 2>/dev/null; \
     fi; \
-    git worktree add -q \"$wt_path\" \"$1\" && \
-    git -C \"$wt_path\" init-worktree >/dev/null && \
-    { [ -e \"$wt_path/.envrc\" ] && command -v direnv >/dev/null 2>&1 && direnv allow \"$wt_path\" || true; } && \
-    echo \"$wt_path\"; \
+    out=$(git wt --nocd \"$1\") || return 1; \
+    echo \"$out\" | tail -n 1; \
   }; f"
 # ghq: 私用のルート ~/git が、プライマリ。仕事用など、ほかのルートは、~/.gitconfig.local から include する別のファイルに書く
 [ghq]

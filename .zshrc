@@ -495,28 +495,33 @@ function gwtr() {
   read ans
   case "$ans" in
     [yY]*)
-      local main_root branch
+      local main_root branch default_branch
       main_root=$(git worktree list --porcelain | head -1 | sed 's/^worktree //')
       branch=$(git rev-parse --abbrev-ref HEAD)
-      git worktree remove ./ && cd "$main_root" || return
-      # 削除したworktreeのブランチも削除（マージ済みなら -d、未マージなら確認の上 -D）
-      if [ -n "$branch" ] && [ "$branch" != HEAD ]; then
-        if git branch -d "$branch" 2>/dev/null; then
-          :
-        else
-          printf "Branch '%s' is not fully merged. Force delete? [y/N] " "$branch"
-          read bans
-          case "$bans" in
-            [yY]*) git branch -D "$branch" ;;
-            *) echo "Kept branch '$branch'." ;;
-          esac
-        fi
+      # git-wt の -d は、未コミットの変更があれば何も消さず、未マージのブランチは残す（終了コードは 0）
+      command git wt -d . || return
+      cd "$main_root" || return
+      # 残ったブランチは、確認のうえ -D で消す（既定のブランチは、消さない）
+      default_branch=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')
+      if [ -n "$branch" ] && [ "$branch" != HEAD ] && [ "$branch" != "${default_branch:-main}" ] && [ "$branch" != master ] \
+          && git show-ref --verify --quiet "refs/heads/$branch"; then
+        printf "Branch '%s' was kept (not fully merged). Force delete? [y/N] " "$branch"
+        read bans
+        case "$bans" in
+          [yY]*) git branch -D "$branch" ;;
+          *) echo "Kept branch '$branch'." ;;
+        esac
       fi
       ;;
     *) echo 'Cancelled.' ;;
   esac
 }
 alias gwtgc='git wtgc'
+
+# git-wt: git wt <branch> で worktree に cd する（補完つき）。git-wt が無い環境（sbxd のコンテナなど）では何もしない
+if (( $+commands[git-wt] )); then
+  eval "$(git-wt --init zsh)"
+fi
 
 # ------------------------------------------------------------
 # keyhelp: よく使うキーバインドのチートシート
