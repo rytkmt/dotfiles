@@ -300,3 +300,17 @@
     { [ -e \"$wt_path/.envrc\" ] && command -v direnv >/dev/null 2>&1 && direnv allow \"$wt_path\" || true; } && \
     echo \"$wt_path\"; \
   }; f"
+# ghq: 私用のルート ~/git が、プライマリ。仕事用など、ほかのルートは、~/.gitconfig.local から include する別のファイルに書く
+[ghq]
+  root = ~/git
+# git-wt: worktree は <repo>/.wt/<branch> に作る。
+# copy は、全リポジトリに共通のもの（存在しないものは無視される）。プロジェクト固有のものは、~/.gitconfig.local から include する
+# 別のファイルに、includeIf で書く（wt.copy は、すべての層の値が足し合わされる）。wt.copyignored は coverage や .cache まで複製するので使わない
+[wt]
+  basedir = .wt
+  copy = .envrc
+  copy = .env.*.local
+  nocopy = .env.production.local
+  nocopy = .env.staging.local
+  copy = .bundle/config
+  hook = "[ -e .envrc ] && command -v direnv >/dev/null 2>&1 && direnv allow . || true"
