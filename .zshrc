@@ -521,6 +521,21 @@ alias gwtgc='git wtgc'
 # git-wt: git wt <branch> で worktree に cd する（補完つき）。git-wt が無い環境（sbxd のコンテナなど）では何もしない
 if (( $+commands[git-wt] )); then
   eval "$(git-wt --init zsh)"
+  # git wtab / git wtb は git のエイリアス（子プロセス）なので、そのままでは cd できない。
+  # git-wt のフックが定義した git() を包んで、作成したパス（出力の最終行）へ cd する。出力は変えない
+  functions[_git_wt_hook]=$functions[git]
+  git() {
+    if [[ "$1" == wtab || "$1" == wtb ]]; then
+      local out rc last
+      out="$(command git "$@")"
+      rc=$?
+      [[ -n "$out" ]] && printf '%s\n' "$out"
+      last="${out##*$'\n'}"
+      [[ $rc -eq 0 && -d "$last" ]] && cd "$last"
+      return $rc
+    fi
+    _git_wt_hook "$@"
+  }
 fi
 
 # ------------------------------------------------------------
