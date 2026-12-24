@@ -1,0 +1,51 @@
+# bundle_share: worktree 間で gem を共有する bundle-share（別リポジトリ）を clone し、~/.local/bin にリンクする。
+# - bundle-share: 本体
+# - bundle: `bundle install` / `bundle update` を bundle-share 経由に置き換えるラッパー（PATH で rbenv の shim より前に置く）
+
+- name: Check bundle-share exists
+  ansible.builtin.stat:
+    path: "{{ bundle_share_dir }}"
+  register: bundle_share_stat
+
+# SSH 鍵が必要。clone に失敗しても他のロールは止めない
+- name: Clone bundle-share
+  ansible.builtin.git:
+    repo: "{{ bundle_share_repo }}"
+    dest: "{{ bundle_share_dir }}"
+    update: false
+    accept_hostkey: true
+  when: not bundle_share_stat.stat.exists
+  register: bundle_share_clone
+  ignore_errors: true
+
+- name: Warn if bundle-share clone failed
+  ansible.builtin.debug:
+    msg: "bundle-share clone failed. Please clone manually: git clone {{ bundle_share_repo }} {{ bundle_share_dir }}"
+  when: bundle_share_clone is failed
+
+- name: Check bundle-share script exists
+  ansible.builtin.stat:
+    path: "{{ bundle_share_dir }}/bundle-share"
+  register: bundle_share_bin
+
+- name: Warn if bundle-share exists but has no script
+  ansible.builtin.debug:
+    msg: "{{ bundle_share_dir }} exists but {{ bundle_share_dir }}/bundle-share is missing. Check that it is a clone of {{ bundle_share_repo }} (an empty or unrelated directory is not replaced)."
+  when: bundle_share_stat.stat.exists and not bundle_share_bin.stat.exists
+
+- name: Ensure ~/.local/bin exists
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.local/bin"
+    state: directory
+    mode: '0755'
+
+- name: Link bundle-share and the bundle wrapper into ~/.local/bin
+  ansible.builtin.file:
+    src: "{{ bundle_share_dir }}/{{ item }}"
+    dest: "{{ ansible_env.HOME }}/.local/bin/{{ item }}"
+    state: link
+    force: true
+  loop:
+    - bundle-share
+    - bundle
+  when: bundle_share_bin.stat.exists

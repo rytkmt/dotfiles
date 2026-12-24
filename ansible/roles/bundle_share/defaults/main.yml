@@ -1,0 +1,2 @@
+bundle_share_repo: "git@github.com:rytkmt/bundle-share.git"
+bundle_share_dir: "{{ ansible_env.HOME }}/git/bundle-share"
