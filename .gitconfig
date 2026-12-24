@@ -316,3 +316,5 @@
   nocopy = .env.staging.local
   copy = .bundle/config
   hook = "[ -e .envrc ] && command -v direnv >/dev/null 2>&1 && direnv allow . || true"
+  # gem はリポジトリ単位のキャッシュとハードリンクで共有する（bin/bundle-share。bundle install / update は bundle-share run で）
+  hook = "[ -f Gemfile ] && command -v bundle-share >/dev/null 2>&1 && bundle-share seed || true"
